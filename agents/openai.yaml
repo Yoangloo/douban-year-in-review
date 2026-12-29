@@ -1,0 +1,4 @@
+interface:
+  display_name: "豆瓣 年度总结 skill"
+  short_description: "用豆瓣号或个人主页读取看过记录，做一份能上下翻页的手机观影报告"
+  default_prompt: "用 $douban-year-in-review 做我的豆瓣年度总结。先问我的豆瓣主页链接或豆瓣号。"
