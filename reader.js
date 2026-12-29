@@ -133,24 +133,45 @@ function startReader() {
   if(!value){
     $('#setup').hidden=false;
     $('#year').value=new Date().getFullYear();
-    $('#account').oninput=()=>{
+    const resetPrompt=()=>{
       $('#status').textContent='';$('#generated').hidden=true;$('#make').hidden=false;
+      $('#make').textContent=$('#account').value.trim()?'复制带主页的指令':'复制指令，让 Agent 先问豆瓣号';
       $('#prompt').value='';$('#copy').textContent='复制指令';$('#check').removeAttribute('href');
     };
+    $('#account').oninput=resetPrompt;
+    resetPrompt();
     $('#begin').onsubmit=e=>{
       e.preventDefault();
-      const id=owner($('#account').value);
-      if(!id){$('#status').textContent='请填豆瓣号或个人主页链接。作品和小组链接无法读取观影记录。';return}
-      const href='https://www.douban.com/people/'+id+'/';
-      $('#prompt').value='请使用随附的 douban-year-in-review，或从 https://github.com/Yoangloo/douban-year-in-review 读取根目录 SKILL.md。我的豆瓣主页是 '+href+' 。请用浏览器逐页读完可见的「看过」，核对总数，做含真实配图、今年偏爱、评分对比和个人洞察的手机 HTML 报告，提供 PNG 保存。';
+      const raw=$('#account').value.trim(),id=owner(raw);
+      if(raw&&!id){$('#status').textContent='请填豆瓣号或个人主页链接。作品和小组链接无法读取观影记录。';return}
+      const href=id?'https://www.douban.com/people/'+id+'/':'';
+      $('#prompt').value=[
+        '请帮我做豆瓣年度总结。',
+        href?'我的豆瓣主页是 '+href+' ，请直接开始。':'先问我的豆瓣号或个人主页链接，等我回复。',
+        href?'请按下面仓库根目录的 SKILL.md 执行。':'再按下面仓库根目录的 SKILL.md 执行。',
+        'https://github.com/Yoangloo/douban-year-in-review',
+        '单标签逐页读取，每次只读当前页，不跳页、不预取。',
+        '长页留在原页分段读完。等加载、保存都完成，',
+        '随机静默 3.5–6 秒，再点一次可见的「后页」。',
+        '遇到验证留给我操作，限流就停止并保留进度。'
+      ].join('\n');
       $('#generated').hidden=false;$('#make').hidden=true;
-      $('#check').href=href;$('#copy').focus();
+      $('#check').hidden=!href;
+      if(href)$('#check').href=href;
+      $('#copy').focus();
+      copyPrompt();
     };
-    $('#copy').onclick=async()=>{
-      const field=$('#prompt');
-      try{await navigator.clipboard.writeText(field.value);$('#copy').textContent='已复制'}
-      catch{field.focus();field.select();$('#copy').textContent='已选中，请复制'}
-    };
+    async function copyPrompt(){
+      const field=$('#prompt'),message=field.value;
+      try{
+        await navigator.clipboard.writeText(message);
+        if(field.value===message)$('#copy').textContent='已复制';
+      }catch{
+        if(field.value!==message)return;
+        field.focus();field.select();$('#copy').textContent='已选中，请复制';
+      }
+    }
+    $('#copy').onclick=copyPrompt;
     $('#load').onsubmit=async e=>{
       e.preventDefault();
       const btn=$('#load button');btn.disabled=true;

@@ -216,17 +216,17 @@ button.group:active,#toc button[data-go]:active,.result:active{background:#11624
   <article>
     <form id="begin">
       <label for="account">豆瓣个人主页链接或豆瓣号</label>
-      <input id="account" required maxlength="500" placeholder="粘贴链接，也可以直接填豆瓣号" autocapitalize="off" spellcheck="false" autocomplete="off">
-      <button class="primary" id="make">生成给 Agent 的指令</button>
+      <input id="account" maxlength="500" placeholder="可留空，稍后在对话里填写" autocapitalize="off" spellcheck="false" autocomplete="off">
+      <button class="primary" id="make">复制指令，让 Agent 先问豆瓣号</button>
     </form>
     <div id="generated" hidden>
       <textarea id="prompt" aria-label="给 Agent 的指令" readonly rows="5"></textarea>
       <div class="tools">
-        <button class="primary" id="copy">复制指令</button>
+        <button class="primary" id="copy" aria-live="polite">复制指令</button>
         <a class="secondary" target="_blank" rel="noopener noreferrer" id="check">核对主页 ↗</a>
       </div>
     </div>
-    <p class="tips">把指令发给能操作浏览器和本地文件的 Agent。它会逐页读取你的「看过」，做成手机上可以一页页翻的报告。</p>
+    <p class="tips">把指令发给能操作浏览器、读写文件的 Agent。它会逐页读取「看过」，做成手机报告。翻页时会留出等待时间，遇到验证会暂停。</p>
     <p id="status" role="alert"></p>
     <details>
       <summary>已有数据，直接在本机生成</summary>

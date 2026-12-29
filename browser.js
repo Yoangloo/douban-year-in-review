@@ -1,13 +1,26 @@
 /**
  * Single-page browser adapter. This function only reads the visible Douban movie grid.
  * In a browser agent, pass the body as a read-only DOM evaluation, then call
- * readDoubanGrid(document). Let the agent follow the *visible* next link.
+ * readDoubanGrid(document). For a split page, read the SAME document again
+ * at next_row. No navigation here. Save the full page, then wait 3.5–6 s.
  */
-function readDoubanGrid(doc) {
+function readDoubanGrid(doc,rowStart) {
   'use strict';
+  if(rowStart===undefined)rowStart=0;
+  if(doc.readyState && doc.readyState!=='complete')
+    throw new Error('请等当前页加载完成，留在本页，不要刷新。');
   const trim = s => String(s || '').replace(/\s+/g,' ').trim();
   const txt = (root, selector) => trim(root.querySelector(selector)?.textContent);
-  const header = txt(doc,'h1').match(/^(.*?)看过的(?:影视|电影|作品|影片)\s*[（(]\s*([\d,]+)\s*[)）]/);
+  const heading=txt(doc,'h1');
+  const gate=/人机验证|安全验证|访问验证|验证码|访问受限|异常请求|异常访问|访问异常|(?:访问|请求|操作)(?:过于|太)?频繁|登录豆瓣|请先登录|captcha|too many requests/i;
+  const visible=el=>typeof el.getClientRects==='function' && el.getClientRects().length>0;
+  const challenges=doc.querySelectorAll('input[name*=captcha i],iframe[src*=captcha i],form input[type=password]');
+  const dialogs=Array.from(doc.querySelectorAll('[role=dialog]')).filter(visible);
+  if (/^https?:\/\/(?:accounts|sec)\.douban\.com\//i.test(doc.URL||'') ||
+      [heading,txt(doc,'title')].some(s=>!s.includes('看过的')&&gate.test(s)) ||
+      Array.from(challenges).some(visible) || dialogs.some(el=>gate.test(el.textContent)))
+    throw new Error('已暂停，请本人处理验证或访问限制。不要自动刷新或重试。');
+  const header = heading.match(/^(.*?)看过的(?:影视|电影|作品|影片)\s*[（(]\s*([\d,]+)\s*[)）]/);
   if (!header) throw new Error('未找到带总数的看过网格，请检查登录状态和页面。');
   const total = Number(header[2].replace(/,/g,''));
   const now = doc.querySelector('.paginator .thispage');
@@ -64,5 +77,23 @@ function readDoubanGrid(doc) {
   if (!rows.length && total>0 && !now) throw new Error('页面没有显示条目。');
   if ((page<pages)!==Boolean(nextHref)) throw new Error('页数与后页链接不一致。');
   if (!now && total>Math.max(15,rows.length)) throw new Error('检测到多页记录，缺少分页栏。');
-  return {name:header[1].trim() || '我',owner,total,start,page,pages,next:offset(nextHref),rows};
+  const meta={name:header[1].trim() || '我',owner,total,start,page,pages,next:offset(nextHref)};
+  const whole={...meta,rows};
+  // Offline HTML imports use an inert DocumentFragment without a tool transport.
+  if(doc.nodeType===11)return whole;
+  if(!Number.isInteger(rowStart)||rowStart<0||(rowStart>0&&rowStart>=rows.length))
+    throw new Error('本页的行号不正确，未翻页。');
+  const encoder=new TextEncoder();
+  const fits=x=>encoder.encode(JSON.stringify(x)).byteLength<=8192;
+  if(!rowStart&&fits(whole))return whole;
+  // Never expose a partial page as a valid rows array.
+  const part={...meta,subject_ids:rows.map(r=>r.subject_id),row_start:rowStart,part_rows:[],next_row:rowStart};
+  for(let i=rowStart;i<rows.length;i++){
+    const next=i+1<rows.length?i+1:null;
+    if(!fits({...part,part_rows:[...part.part_rows,rows[i]],next_row:next}))break;
+    part.part_rows.push(rows[i]);
+    part.next_row=next;
+  }
+  if(!part.part_rows.length)throw new Error('单条记录过长，请在原页分字段保存，不要刷新或翻页。');
+  return part;
 }

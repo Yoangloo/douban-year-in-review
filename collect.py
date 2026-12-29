@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import html
 import json
+import math
+import random
 import re
+import sys
 import time
+from contextlib import contextmanager
 from datetime import date
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
@@ -16,10 +21,54 @@ ROOT = 'https://movie.douban.com'
 ASK = '请发你的豆瓣个人主页链接或豆瓣号。'
 NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]{0,79}')
 HOSTS = {'douban.com', 'www.douban.com', 'movie.douban.com', 'm.douban.com'}
+MIN_DELAY = 3.5
+MAX_DELAY = 6.0
+HUMAN_TIMEOUT = 600
+LOAD_TIMEOUT_MS = 60_000
+GATE_HOSTS = {'accounts.douban.com', 'sec.douban.com'}
+GATE_TITLE = re.compile(r'人机验证|安全验证|访问验证|验证码|访问受限|异常请求|异常访问|访问异常|(?:访问|请求|操作)(?:过于|太)?频繁|登录豆瓣|请先登录|captcha|too many requests',re.I)
 
 
 class ReviewError(ValueError):
     """Actionable, non-secret error suitable for a chat or terminal."""
+
+
+class AccessPause(ReviewError):
+    """Stop this run. Only a user-initiated resume may issue another request."""
+    def __init__(self,message,retry_at=None):
+        self.retry_at=retry_at
+        super().__init__(message)
+
+
+def pause_after_save(delay=MIN_DELAY):
+    """Only the caller that has finished writing the page starts the clock."""
+    low=max(MIN_DELAY,delay)
+    time.sleep(random.uniform(low,low+(MAX_DELAY-MIN_DELAY)))
+
+
+def retry_deadline(value):
+    """Retry-After can be a delay in seconds or an HTTP date."""
+    value=(value or '').strip()
+    if not value:
+        return None
+    if re.fullmatch(r'[0-9]{1,18}',value):
+        return math.ceil(time.time())+int(value)
+    try:
+        stamp=parsedate_to_datetime(value)
+        return math.ceil(stamp.timestamp()) if stamp.tzinfo else None
+    except (ValueError,TypeError,OverflowError,OSError):
+        return None
+
+
+def http_pause(status,retry_after=None):
+    deadline=retry_deadline(retry_after)
+    wait=max(0,math.ceil(deadline-time.time())) if deadline else 0
+    hint=f'至少等待 {wait} 秒。' if wait else ''
+    return AccessPause(f'豆瓣返回 HTTP {status}，已停止访问。{hint}请按站点提示处理后再续读。',deadline)
+
+
+def gate_title(text):
+    return '看过的' not in text and bool(GATE_TITLE.search(text))
 
 
 def account(value):
@@ -132,6 +181,7 @@ class MovieGrid(HTMLParser):
         self.stack=[]
         self.active=None
         self.heading=[]
+        self.title=[]
         self.owner=''
         self.next_href=''
         self.page_no=0
@@ -145,7 +195,9 @@ class MovieGrid(HTMLParser):
         if tag in ('script','style','noscript','template'):
             field='ignore'
         if field!='ignore':
-            if tag=='h1':
+            if tag=='title':
+                field='document_title'
+            elif tag=='h1':
                 field='heading'
             if 'thispage' in css and (a.get('data-total-page') or '').isdigit():
                 self.page_count=int(a['data-total-page'])
@@ -209,7 +261,9 @@ class MovieGrid(HTMLParser):
 
     def handle_data(self,data):
         field=self.stack[-1][1] if self.stack else ''
-        if field=='heading':
+        if field=='document_title':
+            self.title.append(data)
+        elif field=='heading':
             self.heading.append(data)
         elif field=='page_no' and data.strip().isdigit():
             self.page_no=int(data.strip())
@@ -218,6 +272,8 @@ class MovieGrid(HTMLParser):
 
     def page(self,start):
         h=plain(''.join(self.heading))
+        if gate_title(plain(''.join(self.title))) or gate_title(h):
+            raise AccessPause('遇到登录、验证或访问限制。已停止，请本人按豆瓣提示操作。')
         m=re.search(r'^(.*?)看过的(?:影视|电影|影片|作品)\s*[（(]\s*([\d,]+)\s*[)）]',h)
         if not m:
             raise ReviewError('没有识别到「看过」和总数。请在浏览器检查登录、访问提示或页面布局。')
@@ -237,11 +293,15 @@ class MovieGrid(HTMLParser):
                     next=next_start,rows=self.rows)
 
 
-def parse_grid(content,start=0):
+def grid_parser(content):
     parser=MovieGrid()
     parser.feed(content)
     parser.close()
-    return parser.page(start)
+    return parser
+
+
+def parse_grid(content,start=0):
+    return grid_parser(content).page(start)
 
 
 def write_json(dest,value):
@@ -355,6 +415,68 @@ def from_pages(folder):
     return result
 
 
+def page_from_parts(files):
+    """Accept a single page or consecutive chunks returned by browser.js."""
+    parts=[]
+    for path in files:
+        obj=read_json(path)
+        if isinstance(obj,dict) and obj.get('ok') is True and 'value' in obj:
+            obj=obj['value']
+            if isinstance(obj,str):
+                obj=json.loads(obj)
+        if not isinstance(obj,dict):
+            raise ReviewError('需要当前页的完整 JSON 或同一页的连续分段。')
+        parts.append(obj)
+    if len(parts)==1 and 'rows' in parts[0] and 'part_rows' not in parts[0]:
+        return parts[0]
+    if not parts or any(type(p.get('row_start')) is not int for p in parts):
+        raise ReviewError('请只传这一页的各段，勿混入其他文件。')
+    parts.sort(key=lambda p:p['row_start'])
+    base=parts[0]
+    ids=base.get('subject_ids')
+    if not isinstance(ids,list) or not ids:
+        raise ReviewError('分段缺少整页条目编号。')
+    rows=[]
+    for p in parts:
+        if any(p.get(k)!=base.get(k) for k in ('name','owner','start','next','page','pages','total','subject_ids')):
+            raise ReviewError('分段来自不同页面或列表已变化，未保存。')
+        batch=p.get('part_rows')
+        if p['row_start']!=len(rows) or not isinstance(batch,list) or not batch:
+            raise ReviewError('分段缺失或重复。请在原页补齐，不要刷新。')
+        rows.extend(batch)
+        if 'next_row' not in p or p['next_row']!=(len(rows) if len(rows)<len(ids) else None):
+            raise ReviewError('分段结束位置不一致，未保存。')
+    if [r.get('subject_id') if isinstance(r,dict) else None for r in rows]!=ids:
+        raise ReviewError('本页记录尚未收齐或顺序变化，请留在原页。')
+    return dict(base,rows=rows)
+
+
+def save_host_page(files,folder,delay=MIN_DELAY):
+    """The browser cannot write into the host workspace. Save first, then wait."""
+    folder=Path(folder)
+    value=page_from_parts(files)
+    with single_run(folder):
+        checkpoint=folder/'progress.json'
+        state=read_json(checkpoint) if checkpoint.is_file() else dict(via='host',page=0,next=0)
+        if state.get('via')!='host' or state.get('next') is None:
+            raise ReviewError('此目录来自其他采集方式或已经读完，请核对进度。')
+        p=validate_page(value,state['page']+1,state['next'])
+        if state['page'] and any(state[k]!=p[k] for k in ('owner','name','total','pages')):
+            raise ReviewError('账号或列表已经变化，未保存。')
+        step=state.get('step',p['next'])
+        if p['pages']>1 and (not step or not p['owner'] or (p['total']+step-1)//step!=p['pages']
+                            or (p['next'] is not None and p['next']!=p['page']*step)):
+            raise ReviewError('分页不连续，未保存。')
+        dest=folder/'pages'/f"page_{p['start']}.json"
+        if dest.exists() and read_json(dest)!=p:
+            raise ReviewError('同一位置已有不同记录，未覆盖。')
+        write_json(dest,p)
+        write_json(checkpoint,dict(via='host',step=step,**{k:p[k] for k in ('owner','name','page','pages','next','total')}))
+        if p['next'] is not None:
+            pause_after_save(delay)
+        return p
+
+
 def from_file(path):
     obj=read_json(path)
     if isinstance(obj,dict) and 'page' in obj and 'rows' in obj:
@@ -422,6 +544,8 @@ def save_image(folder,sid,data,source=''):
 class _DoubanRedirects(HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
         # Do not follow sign-in, challenges or arbitrary redirects.
+        if urlsplit(newurl).hostname in GATE_HOSTS:
+            raise AccessPause('豆瓣要求登录或验证，已停止。请本人在浏览器处理。',retry_deadline(headers.get('Retry-After')))
         collection_link(newurl)
         return super().redirect_request(req,fp,code,msg,headers,newurl)
 
@@ -430,22 +554,29 @@ class PublicReader:
     """Explicit public-HTML option for environments without interactive browser support."""
     def __init__(self):
         self.opener=build_opener(_DoubanRedirects())
+        self.next_url=None
 
     def __call__(self,uid,start):
-        req=Request(page_url(uid,start),headers={'Accept':'text/html', 'Accept-Language':'zh-CN,zh;q=0.9'})
+        url=self.next_url or page_url(uid,start)
+        if collection_link(url)!=(uid,start):
+            raise ReviewError('页面给出的后页不匹配，已停止。')
+        req=Request(url,headers={'Accept':'text/html', 'Accept-Language':'zh-CN,zh;q=0.9'})
         try:
             with self.opener.open(req,timeout=25) as response:
                 real,offset=collection_link(response.geturl())
                 if offset!=start:
                     raise ReviewError('豆瓣未返回指定页。')
-                page=parse_grid(response.read(8_000_000).decode('utf-8'),start)
+                parser=grid_parser(response.read(8_000_000).decode('utf-8'))
+                page=parser.page(start)
+                self.next_url=urljoin(response.geturl(),parser.next_href) if parser.next_href else None
                 if page['owner'] and page['owner'] not in {uid,real} and not (uid.isdigit() and not page['owner'].isdigit() and start==0):
                     raise ReviewError('返回了不同的看过列表。')
                 if not page['owner']:
                     page['owner']=real
                 return page
         except HTTPError as e:
-            raise ReviewError(f'豆瓣返回 HTTP {e.code}，请在浏览器里检查可见范围。') from None
+            with e:
+                raise http_pause(e.code,(e.headers or {}).get('Retry-After')) from None
         except URLError:
             raise ReviewError('未连接到豆瓣电影，请检查网络。') from None
 
@@ -467,9 +598,14 @@ class BrowserReader:
         self.art=art_dir
         self.headless=headless
         self.covers={}
-        self.page.on('response',self.see_cover)
+        self.previous=None
+        self.document=None
+        self.page.on('response',self.observe)
 
-    def see_cover(self,response):
+    def observe(self,response):
+        if response.request.is_navigation_request() and response.frame==self.page.main_frame:
+            self.document=response
+            return
         url=poster_url(response.url)
         if url and response.status==200:
             self.covers[url]=response
@@ -478,29 +614,93 @@ class BrowserReader:
         self.browser.close()
         self.manager.stop()
 
+    def needs_user(self):
+        if urlsplit(self.page.url).hostname in GATE_HOSTS:
+            return True
+        selector=('form input[type=password]:visible, input[name*=captcha i]:visible, '
+                  'iframe[src*=captcha i]:visible, [role=dialog] [id*=captcha i]:visible')
+        if self.page.locator(selector).count():
+            return True
+        titles=[self.page.title()]+self.page.locator('h1:visible, [role=dialog]:visible').all_inner_texts()
+        if any(re.search('频繁|too many requests',t,re.I) and gate_title(t) for t in titles):
+            raise AccessPause('页面提示访问频繁。已停止，不会自动重试。')
+        return any(gate_title(t) for t in titles)
+
+    def wait_for_user(self,uid,start):
+        if self.headless:
+            raise AccessPause('需要本人在可见浏览器完成登录或验证。已停止。')
+        print(f'已暂停。请本人在原窗口完成登录或验证，回到同一页看过记录（start={start}）。'
+              '最多等待 10 分钟，无需回车。',flush=True)
+        deadline=time.monotonic()+HUMAN_TIMEOUT
+        # Pump browser events locally. Never navigate, reload or submit a challenge.
+        for _ in range(HUMAN_TIMEOUT//2):
+            left=deadline-time.monotonic()
+            if left<=0:
+                break
+            self.page.wait_for_timeout(min(2000,max(1,int(left*1000))))
+            # A new response may impose a longer pause before we leave the sign-in host.
+            self.check_response(self.document)
+            try:
+                current=collection_link(self.page.url)
+            except (ReviewError,ValueError):
+                continue
+            if current!=(uid,start):
+                continue
+            if not self.needs_user() and self.page.locator('h1:visible').count():
+                self.page.wait_for_load_state('load',timeout=LOAD_TIMEOUT_MS)
+                if not self.needs_user() and collection_link(self.page.url)==current:
+                    return
+        raise AccessPause('等待本人验证超时。已保留进度，请按网站提示处理后用原命令加 --resume 继续。')
+
+    def check_response(self,response):
+        if response is None or response.status<400:
+            return
+        after=response.headers.get('retry-after')
+        if response.status in (401,403,418) and not after and self.needs_user():
+            return
+        raise http_pause(response.status,after)
+
+    def navigate(self,uid,start):
+        if self.previous is None:
+            # Only the first live page (including a resume) needs a direct URL.
+            return self.page.goto(page_url(uid,start),wait_until='load',timeout=LOAD_TIMEOUT_MS)
+        if self.needs_user():
+            self.wait_for_user(*self.previous)
+        before=self.page.url
+        if collection_link(before)!=self.previous:
+            raise ReviewError('原标签页的位置已变，未点击后页。')
+        link=self.page.locator('.paginator .next a[href]:visible')
+        if link.count()!=1:
+            raise ReviewError('无法确定唯一可见的后页，未尝试拼接网址。')
+        href=link.get_attribute('href')
+        if not href or collection_link(urljoin(before,href))!=(uid,start):
+            raise ReviewError('后页与预期账号或偏移不符，已停止。')
+        self.document=None
+        link.click(timeout=LOAD_TIMEOUT_MS)
+        if self.page.url==before and self.needs_user():
+            self.check_response(self.document)
+            self.wait_for_user(uid,start)
+        self.page.wait_for_url(lambda url:url!=before,wait_until='load',timeout=LOAD_TIMEOUT_MS)
+        return self.document
+
     def __call__(self,uid,start):
-        url=page_url(uid,start)
         self.covers.clear()
         try:
-            response=self.page.goto(url,wait_until='domcontentloaded',timeout=40000)
-            if response and response.status in {403,418,429}:
-                raise ReviewError(f'豆瓣返回 HTTP {response.status}。已保存已读页，请遵循站点提示。')
-            if not self.headless and (urlsplit(self.page.url).hostname in {'accounts.douban.com','sec.douban.com'}
-                    or self.page.locator('form input[type=password]').first.is_visible()):
-                input('请本人在打开的浏览器完成登录或验证，回到「看过」后按回车。')
+            response=self.navigate(uid,start)
+            self.check_response(response)
+            if self.needs_user():
+                self.wait_for_user(uid,start)
             real,offset=collection_link(self.page.url)
-            if offset!=start:
-                raise ReviewError('页面已跳到其他分页。')
+            if offset!=start or (real!=uid and not (uid.isdigit() and not real.isdigit() and start==0)):
+                raise ReviewError('页面已跳到其他账号或分页。')
             self.page.locator('h1').first.wait_for(state='visible',timeout=7500)
+            if self.needs_user():
+                self.wait_for_user(real,start)
             result=parse_grid(self.page.content(),start)
             if result['owner'] and result['owner'] not in {uid,real} and not (uid.isdigit() and not result['owner'].isdigit() and start==0):
                 raise ReviewError('浏览器当前账号与目标不一致。')
             if not result['owner']:
                 result['owner']=real
-            try:
-                self.page.wait_for_load_state('load',timeout=4000)
-            except Exception:
-                pass
             for row in result['rows']:
                 poster=self.covers.get(row['poster'])
                 if poster is not None:
@@ -509,6 +709,7 @@ class BrowserReader:
                     except Exception:
                         # Missing pictures never invalidate verified comments.
                         continue
+            self.previous=(real,offset)
             return result
         except ReviewError:
             raise
@@ -516,44 +717,93 @@ class BrowserReader:
             raise ReviewError('浏览器没能确认看过页。请检查当前登录状态、网络或页面布局。') from None
 
 
-def collect(uid,folder,via='browser',resume=False,headless=False,delay=2.0,reader=None):
-    uid=account(uid)
+@contextmanager
+def single_run(folder):
+    """Keep two launches in one output directory from reading the same pages."""
+    folder.mkdir(parents=True,exist_ok=True)
+    with (folder/'.reading.lock').open('a+b') as lock:
+        try:
+            if sys.platform=='win32':
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError:
+            raise ReviewError('无法独占此目录。请检查是否已有采集任务在运行，不要重复启动。') from None
+        yield
+
+
+def collect(uid,folder,via='browser',resume=False,headless=False,delay=MIN_DELAY,reader=None):
     folder=Path(folder)
+    uid=account(uid)
+    if not math.isfinite(delay) or delay<0:
+        raise ReviewError('翻页间隔无效。')
+    with single_run(folder):
+        return _collect(uid,folder,via,resume,headless,delay,reader)
+
+
+def _collect(uid,folder,via,resume,headless,delay,reader):
     checkpoint=folder/'progress.json'
     cache=folder/'pages'
     if checkpoint.exists():
-        if read_json(checkpoint).get('requested')!=uid:
+        state=read_json(checkpoint)
+        if state.get('requested')!=uid:
             raise ReviewError('目录属于另一个账号，请另设 --out。')
         if not resume:
             raise ReviewError('此目录已有进度。继续用 --resume，重新采集请另设 --out。')
+        if state.get('via',via)!=via:
+            raise ReviewError('请使用原来的读取方式续读，不要在中断后切换通道。')
+        remaining=math.ceil(state.get('retry_at',0)-time.time())
+        if remaining>0:
+            raise ReviewError(f'豆瓣要求继续等待至少 {remaining} 秒。本次未联网，请稍后手动续读。')
     else:
+        if resume:
+            raise ReviewError('没有找到 progress.json。请核对上次的 --out 目录。')
         if cache.exists() and any(cache.iterdir()):
             raise ReviewError('这个目录已有无法核验来源的页面，请使用新的输出目录。')
-        write_json(checkpoint,{'requested':uid})
+        state=dict(requested=uid,via=via,page=0,next=0)
+        write_json(checkpoint,state)
     fresh=reader is None
-    if reader is None:
-        reader=BrowserReader(folder/'art',headless) if via=='browser' else PublicReader()
-    last=None
+    cached=False
+    previous=0
     owner=uid
     def read(start):
-        nonlocal last,owner
+        nonlocal reader,cached,owner
         dest=cache/f'page_{start}.json'
-        if resume and dest.exists():
+        cached=resume and dest.is_file()
+        if cached:
             page=read_json(dest)
         else:
-            if last is not None:
-                time.sleep(max(0,max(1.5,delay)-(time.monotonic()-last)))
-            page=reader(owner,start)
-            last=time.monotonic()
+            # replay() has validated and saved the prior page. Never deduct I/O
+            # or model time. A cached prefix incurs one wait, at the network edge.
+            if previous or resume:
+                pause_after_save(delay)
+            if reader is None:
+                reader=BrowserReader(folder/'art',headless) if via=='browser' else PublicReader()
+            try:
+                page=reader(owner,start)
+            except AccessPause as exc:
+                state.update(via=via,next=start,paused=True)
+                if exc.retry_at:
+                    state['retry_at']=exc.retry_at
+                write_json(checkpoint,state)
+                raise
         if start==0 and page.get('owner'):
             owner=page['owner']
         return page
 
     def save(page):
+        nonlocal previous,state
+        previous=page['page']
+        if cached:
+            return
         write_json(cache/f"page_{page['start']}.json",page)
-        write_json(checkpoint,dict(requested=uid,page=page['page'],pages=page['pages'],next=page['next']))
-        if page['page']==1 or page['page']%10==0 or page['next'] is None:
-            print(f"已核验 {page['page']}/{page['pages']} 页",flush=True)
+        state=dict(requested=uid,via=via,page=previous,pages=page['pages'],next=page['next'])
+        write_json(checkpoint,state)
+        if previous==1 or previous%10==0 or page['next'] is None:
+            print(f"已核验 {previous}/{page['pages']} 页",flush=True)
     try:
         return replay(read,save)
     finally:

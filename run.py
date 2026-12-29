@@ -14,8 +14,8 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from collect import (ASK, ReviewError, account, collect, from_file, from_pages, image_type,
-                     page_url, plain, read_json, write_json)
+from collect import (ASK, MIN_DELAY, ReviewError, account, collect, from_file, from_pages,
+                     image_type, page_url, pause_after_save, plain, read_json, save_host_page, write_json)
 
 ROOT=Path(__file__).resolve().parent
 SCRIPTS=('browser.js','review.js','reader.js')
@@ -243,6 +243,8 @@ def main(args=None):
     source.add_argument('--data',type=Path,help='记录或分页 JSON 文件')
     source.add_argument('--demo',action='store_true',help='使用虚构数据，在本地试读')
     source.add_argument('--starter',action='store_true',help='只生成一个可离线打开的输入页')
+    source.add_argument('--wait-after-page',type=int,metavar='N',help='宿主浏览器保存第 N 页后调用。仅计时，不联网')
+    source.add_argument('--save-page',type=Path,nargs='+',metavar='JSON',help='合并宿主浏览器返回的同页分段，保存后静默，不联网')
     p.add_argument('--via',choices=['browser','public'],default='browser',help='默认使用有界面的浏览器')
     p.add_argument('--out',type=Path,default=Path('out'),help='本次单独的本机目录')
     p.add_argument('--art',type=Path,help='用条目编号命名的本地 JPEG、PNG 或 WebP')
@@ -250,15 +252,26 @@ def main(args=None):
     p.add_argument('--name',help='报告上显示的昵称')
     p.add_argument('--year',type=int,default=date.today().year)
     p.add_argument('--resume',action='store_true',help='从同账号上次中断的页继续')
-    p.add_argument('--delay',type=float,default=2,help='逐页间隔秒数')
+    p.add_argument('--delay',type=float,default=MIN_DELAY,help='保存后静默 3.5–6 秒，可增大下限，保留 2.5 秒随机区间')
     p.add_argument('--plan',action='store_true',help='仅输出该账号第一张网格的链接')
     opt=p.parse_args(args)
     if not 1888<=opt.year<=9999:
         raise ReviewError('年份无效。')
-    if opt.profile and (opt.demo or opt.pages or opt.data or opt.starter):
+    if opt.profile and (opt.demo or opt.pages or opt.data or opt.starter or opt.save_page or opt.wait_after_page is not None):
         raise ReviewError('在线账号和离线输入请分开使用。')
     if not math.isfinite(opt.delay) or opt.delay<0:
         raise ReviewError('翻页间隔无效。')
+    if opt.save_page:
+        page=save_host_page(opt.save_page,opt.out,opt.delay)
+        action='静默结束，若页面正常可点一次「后页」。' if page['next'] is not None else '已到末页，请合并本地记录。'
+        print(f"已保存 {page['page']}/{page['pages']} 页。{action}")
+        return 0
+    if opt.wait_after_page is not None:
+        if opt.wait_after_page<1:
+            raise ReviewError('页码须从 1 开始。')
+        pause_after_save(opt.delay)
+        print(f'第 {opt.wait_after_page} 页静默结束。若页面正常，可点一次「后页」。')
+        return 0
     if opt.starter:
         opt.out.mkdir(parents=True,exist_ok=True)
         dest=opt.out/'index.html'
@@ -277,7 +290,7 @@ def main(args=None):
     else:
         profile=opt.profile
         if not profile:
-            if not sys.stdin.isatty():
+            if not sys.stdin or not sys.stdin.isatty():
                 print(ASK)
                 return 0
             profile=input(ASK+' ')
@@ -297,6 +310,9 @@ def main(args=None):
 if __name__=='__main__':
     try:
         sys.exit(main())
+    except KeyboardInterrupt:
+        print('已停止。已保存的分页可用原命令加 --resume 续读。',file=sys.stderr)
+        sys.exit(130)
     except (ReviewError,ValueError,TypeError,KeyError,OSError,EOFError,subprocess.TimeoutExpired) as err:
         print('未完成。'+str(err)[:260],file=sys.stderr)
         sys.exit(2)
