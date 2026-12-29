@@ -1,0 +1,288 @@
+"""Offline, synthetic tests. No browser profile or Douban account is required."""
+import contextlib
+import io
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from collect import (ASK, ReviewError, account, collect, collection_link, from_file,
+                     from_file_pages, from_pages, normalized, page_url, parse_grid,
+                     poster_url, read_json, write_json)
+from run import ROOT, analysis, build, check_notes, example, main, make_html, pick_images
+
+
+def row(n, star=4, year=2025):
+    return dict(subject_id=str(910000+n), title=f'雨后的桥 {n}', watch_date=f'{year}-03-15',
+                rating=star, intro='1999-01-01(日本) / 日本 / 法国 / 剧情 / 爱情 / 剧情',
+                comment='雨停了，又是一条街。')
+
+
+def page(offset=0, total=5):
+    return dict(owner='example_id',name='小禾',start=offset,total=total,page=1+offset//2,
+                pages=(total+1)//2, next=offset+2 if offset+2<total else None,
+                rows=[row(i) for i in range(offset,min(total,offset+2))])
+
+
+def html_grid():
+    return """<!doctype html><html><body><h1>小禾看过的影视(1)</h1>
+      <a href="/people/example_id/collect">看过</a>
+      <div class="item comment-item" data-cid="99">
+      <div class="pic"><a href="https://movie.douban.com/subject/910001/">
+      <img src="https://img1.doubanio.com/view/photo/s_ratio_poster/public/p910001.jpg"></a></div>
+      <ul><li class="title"><a href="/subject/910001/"><em>夜船 / Last Ferry</em></a></li>
+      <li class="intro">1994-02-01 / 法国 / 动画</li>
+      <li><span class="rating5-t"></span><span class="date">2025-03-15</span></li>
+      <li><span class="comment">白色的船。<br>光 &amp; 影</span></li></ul>
+      </div></body></html>"""
+
+
+class Local(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.root=Path(t.name)
+
+
+class Accounts(Local):
+    def test_ask_first(self):
+        stream=io.StringIO()
+        with patch('sys.stdin',io.StringIO()),contextlib.redirect_stdout(stream):
+            self.assertEqual(main([]),0)
+        self.assertEqual(stream.getvalue().strip(),ASK)
+
+    def test_id_profile_and_share(self):
+        for value in ['alpha_3','www.douban.com/people/alpha_3',
+                      'https://www.douban.com/people/alpha_3/?from=link',
+                      'https://movie.douban.com/people/alpha_3/collect?start=60',
+                      'https://m.douban.com/user/alpha_3/',
+                      'https://www.douban.com/doubanapp/dispatch?uri=%2Fuser%2Falpha_3%2F']:
+            self.assertEqual(account(value),'alpha_3')
+        self.assertEqual(account(' 001230 '),'001230')
+        self.assertEqual(collection_link(page_url('alpha_3',15)),('alpha_3',15))
+
+    def test_reject_non_profiles(self):
+        for bad in ('',None,'../x','a/b','https://movie.douban.com/subject/810231/',
+                    'https://github.com/owner/repo','https://www.douban.com@outside.invalid/people/me/',
+                    'https://movie.douban.com.attacker.invalid/people/a','file:///home/me',
+                    'https://www.douban.com/people/abc%2Fdef/','请用旧的账号','a&b','..','http://['):
+            with self.subTest(bad=bad),self.assertRaises(ReviewError):
+                account(bad)
+
+    def test_no_external_links_filters_or_invalid_offsets(self):
+        for bad in ('https://other.invalid/people/abc/collect?start=15','/people/test/wish',
+                    '/people/test/collect?tag=xx','/people/test/collect?sort=rating',
+                    '/people/test/collect?start=-1','/people/test/collect?start=0&start=15'):
+            with self.assertRaises(ReviewError):
+                collection_link(bad)
+        self.assertFalse(poster_url('https://other.invalid/a.jpg'))
+        self.assertFalse(poster_url('data:text/html,hi'))
+
+    def test_grid_star_comment_and_title(self):
+        html=html_grid()
+        p=parse_grid(html)
+        self.assertEqual((p['owner'],p['name'],p['total']),('example_id','小禾',1))
+        r=p['rows'][0]
+        self.assertEqual((r['subject_id'],r['title'],r['rating']),('910001','夜船 / Last Ferry',5))
+        self.assertEqual(r['comment'],'白色的船。 光 & 影')
+        self.assertTrue(r['poster'].endswith('p910001.jpg'))
+        self.assertEqual(parse_grid(html.replace('rating5-t','blank'))['rows'][0]['rating'],None)
+        with self.assertRaises(ReviewError):
+            parse_grid('<title>请先登录</title><input type="password">')
+
+    def test_incomplete_grid(self):
+        for bad in (html_grid().split('</ul>')[0],html_grid().replace('2025-03-15',''),
+                    html_grid().replace('910001/','x/')):
+            with self.assertRaises(ReviewError):
+                parse_grid(bad)
+        for patch_ in (dict(watch_date='2025-02-29'),dict(rating=True),dict(rating=6),
+                       dict(title=''),dict(subject_id='../../foo')):
+            with self.assertRaises(ReviewError):
+                normalized({**row(0),**patch_})
+
+
+class Pages(Local):
+    def test_all_pages_in_any_input_order(self):
+        p=from_file_pages([page(2),page(4),page(0)])
+        self.assertEqual((len(p['rows']),p['pages'],p['status'],p['gap']),(5,3,'complete',0))
+
+    def test_hidden_rows_and_duplicate_ids(self):
+        a,b,c=page(0),page(2),page(4)
+        a['rows'].pop()
+        b['rows'][0]=a['rows'][0]
+        data=from_file_pages([a,b,c])
+        self.assertEqual((len(data['rows']),data['gap'],data['duplicates'],data['status']),(3,2,1,'visible'))
+
+    def test_missing_jumped_mixed_repeated(self):
+        for change in [dict(owner='other_id'),dict(total=4),dict(page=1),dict(next=2),
+                       dict(next=3),dict(next=None),dict(start=1),dict(rows=page(0)['rows']),
+                       dict(pages=4),dict(page=2.5),dict(owner='')]:
+            with self.subTest(change=change),self.assertRaises(ReviewError):
+                from_file_pages([page(0),{**page(2),**change},page(4)])
+        for values in [[],[page(0)],[page(0),page(2),page(2),page(4)],
+                       [page(0),page(4)],[dict(total=20,rows=[row(1)],page=1,pages=1,start=0,next=None)]]:
+            with self.assertRaises(ReviewError):
+                from_file_pages(values)
+
+    def test_resume_never_mixes_accounts(self):
+        seen=[]
+        def broken(uid,start):
+            seen.append(start)
+            if start==2:
+                raise ReviewError('当前不可见。')
+            return page(start)
+        def resume(uid,start):
+            seen.append(start)
+            return page(start)
+        with contextlib.redirect_stdout(io.StringIO()),patch('collect.time.sleep'):
+            with self.assertRaises(ReviewError):
+                collect('123',self.root,reader=broken)
+            self.assertEqual(read_json(self.root/'progress.json')['next'],2)
+            self.assertFalse((self.root/'pages/page_2.json').exists())
+            with self.assertRaises(ReviewError):
+                collect('other',self.root,reader=resume,resume=True)
+            result=collect('123',self.root,reader=resume,resume=True)
+        self.assertEqual(seen,[0,2,2,4])
+        self.assertEqual(result,from_pages(self.root/'pages'))
+
+    def test_page_and_json_files_are_distinct(self):
+        p=self.root/'page_0.json'
+        write_json(p,page(0))
+        with self.assertRaises(ReviewError):
+            from_file(p)
+        write_json(p,[row(1),row(1)])
+        self.assertEqual(from_file(p)['status'],'imported')
+        self.assertEqual(from_file(p)['duplicates'],1)
+        (self.root/'page_0.html').write_text(html_grid(),encoding='utf-8')
+        with self.assertRaises(ReviewError):
+            from_pages(self.root)
+
+    def test_pure_html_page(self):
+        (self.root/'page_0.html').write_text(html_grid(),encoding='utf-8')
+        self.assertEqual(from_pages(self.root)['status'],'complete')
+        (self.root/'page_15.html').write_text(html_grid(),encoding='utf-8')
+        with self.assertRaises(ReviewError):
+            from_pages(self.root)
+
+
+class Edit(Local):
+    def test_real_quotes_only(self):
+        rows=[row(1),row(2)]
+        data={'pair':[dict(id='910001',quote='雨停了'),dict(id='910002',quote='又是一条街')],
+              'points':[dict(ids=['910001'],title='街角',body='你说“雨停了”。')]}
+        self.assertEqual(check_notes(data,rows),data)
+        data['pair'][0]['quote']='没有写过的话'
+        with self.assertRaises(ReviewError):
+            check_notes(data,rows)
+        for ids,body in [(['910001'],'“编的原话”'),(['910000'],'一句话'),([], '一句话'),(['910002'],'长'*59)]:
+            with self.assertRaises(ReviewError):
+                check_notes({'points':[dict(ids=ids,title='街角',body=body)]},rows)
+
+    def test_output_is_offline_and_quotes_are_inert(self):
+        data={'rows':[dict(row(0),comment='</script><script>throw 1</script>')]}
+        output=make_html(data)
+        self.assertNotIn('<script src=',output)
+        self.assertNotIn('<script>throw 1</script>',output)
+        self.assertNotIn('id="setup"',output)
+        self.assertIn('connect-src \'none\'',output)
+        payload=re.search(r'<script id="payload" type="application/json">(.*?)</script>',output)[1]
+        self.assertEqual(data,json.loads(payload))
+        self.assertIn('id="setup"',make_html())
+
+    def test_editorial_images_require_actual_files(self):
+        data={'rows':[row(1)],'year':2025}
+        with self.assertRaises(ReviewError):
+            pick_images(data,self.root,{'cover':'910001'})
+        (self.root/'910001.jpg').write_text('<html>not a jpeg</html>',encoding='utf-8')
+        with self.assertRaises(ReviewError):
+            pick_images(data,self.root,{})
+
+    def test_command_without_node(self):
+        with patch('run.shutil.which',return_value=None),contextlib.redirect_stdout(io.StringIO()):
+            dest=build(example(2025),self.root,2025)
+        self.assertTrue(dest.exists())
+        self.assertTrue((self.root/'records.json').is_file())
+        self.assertFalse((self.root/'summary.json').is_file())
+
+
+@unittest.skipUnless(shutil.which('node'),'Install Node.js to test the shared renderer')
+class Rendering(Local):
+    def test_personal_distribution_and_cross_tables(self):
+        rows=[row(1,5),row(2,4),row(3,2),row(4,None),row(5,1,2024)]
+        stats=analysis(dict(rows=rows,year=2025))
+        self.assertEqual(stats['overall']['stars'],[1,1,1,0,1,1])
+        self.assertEqual(stats['overall']['mean'],3)
+        self.assertEqual(stats['annual']['count'],4)
+        for dim,count in [('region',2),('genre',2),('pair',4),('cross',2),('decade',1)]:
+            data=stats['groups'][dim]
+            self.assertEqual(len(data),count)
+            self.assertTrue(all(g['count']==5 and g['rated']==4 and
+                                g['lowRate']==.5 and g['highRate']==.5 for g in data))
+
+    def test_sparse_unrated_and_empty_year(self):
+        result=analysis(dict(rows=[dict(row(0,None),comment='',intro='')],year=2030))
+        self.assertEqual(result['annual']['count'],0)
+        self.assertIn('2030 年的偏爱',result['pages'])
+        self.assertIsNone(result['overall']['mean'])
+        self.assertNotIn('两段原话',result['pages'])
+        self.assertEqual(result['groups']['genre'],[])
+
+    def test_prior_years_exclude_future(self):
+        rows=[row(i,4 if i<4 else 2,y) for i,y in enumerate([2025]*4+[2024]*5+[2026]*3)]
+        data=analysis(dict(rows=rows,year=2025,notes=dict(preference='爱情')))
+        self.assertEqual((data['preference']['year']['count'],data['preference']['previous']['count']),(4,5))
+        with self.assertRaises(ReviewError):
+            analysis(dict(rows=rows,year=2025,notes=dict(preference='科幻')))
+
+    def test_full_book_no_false_placeholders(self):
+        s=analysis(example(2025))
+        self.assertEqual(len(s['pages']),13)
+        self.assertEqual(s['annual']['count'],32)
+        self.assertEqual(s['referenced'],[])
+        self.assertEqual(len(s['examples']),6)
+        self.assertTrue(all(p['ids'] for p in s['examples']))
+
+    def test_repeated_comments_and_small_changes(self):
+        rows=[row(i,4 if i<24 else 3,2025 if i<12 else 2024) for i in range(25)]
+        program="""const run=require('./review.js'),fs=require('fs'),assert=require('assert');
+        const r=run(JSON.parse(fs.readFileSync(0,'utf8')));
+        const annual=r.cards[1].nodes.filter(n=>n.k==='text').map(n=>n.s).join(' ');
+        assert(annual.includes('与此前相近'));
+        assert.strictEqual(annual.split('雨停了').length,2);
+        assert(!r.cards.some(c=>c.label==='两段原话'));
+        """
+        subprocess.run(['node','-e',program],input=json.dumps(dict(rows=rows,year=2025)),
+                       cwd=ROOT,check=True,text=True,timeout=12)
+
+    def test_explains_comparison_thresholds(self):
+        for n,k in [(23,3),(24,5),(79,5),(80,10)]:
+            rows=[row(i) for i in range(n)]
+            with self.subTest(n=n),self.assertRaisesRegex(ReviewError,f'至少 {k} 部'):
+                analysis(dict(rows=rows,year=2025,notes=dict(preference='爱情')))
+
+    def test_javascript_validation_and_links(self):
+        program="""const run=require('./review.js'),fs=require('fs'),assert=require('assert');
+        const data=JSON.parse(fs.readFileSync(0,'utf8'));
+        const report=run(data);
+        for (const page of report.cards)for (const n of page.nodes) {
+          if(n.k==='hit')assert(report.groups[n.dim].get(n.label));
+          if(n.k==='detail')assert(report.book.has(n.id));
+          if(n.k==='evidence')assert(n.ids.length && n.ids.every(id=>report.book.has(id)));
+          if(n.k==='photo')throw Error('unexpected illustration');
+          assert(n.x>=0 && n.x+(n.w||0)<=390.5 && n.y>=0 && n.y+(n.h||0)<=680.5);
+        }
+        const make=(a,b)=>({...data,notes:{pair:[{id:'910001',quote:a},{id:'910002',quote:b}]}});
+        assert.throws(()=>run(make('invented','invented')));
+        assert.throws(()=>run({rows:[{...data.rows[0],rating:true}]}));
+        assert.throws(()=>run({...data,notes:{points:[{title:'x',body:'“invented”',ids:['910001']}]}}));
+        """
+        subprocess.run(['node','-e',program],input=json.dumps(example(2025)),cwd=ROOT,
+                       check=True,text=True,timeout=12)
+
+
+if __name__=='__main__':
+    unittest.main()
