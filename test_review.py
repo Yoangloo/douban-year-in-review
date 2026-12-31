@@ -445,10 +445,11 @@ class Rendering(Local):
         self.assertNotIn('<main id="phone" class="dark" aria-label="我的豆瓣年度总结" hidden>',rendered)
         track_markup=rendered.split('<div id="track">',1)[1].split('</main>',1)[0]
         self.assertEqual(track_markup.count('<section class="slide'),14)
-        self.assertEqual(track_markup.count('class="sheet-size"'),14)
+        self.assertEqual(track_markup.count('class="sheet-plate"'),14)
         self.assertIn('xmlns="http://www.w3.org/2000/svg"',track_markup)
-        self.assertIn('scroll-snap-type:y proximity',rendered)
-        self.assertIn('class="static-reel"',rendered)
+        self.assertIn('scroll-snap-type:y mandatory',rendered)
+        self.assertIn('scroll-snap-stop:always',rendered)
+        self.assertIn('id="nojs-bgm"',rendered)
         self.assertNotIn('#bfd4d2',rendered)
         for html in (rendered,make_html()):
             self.assertEqual(html.count('function createFilm('),1)

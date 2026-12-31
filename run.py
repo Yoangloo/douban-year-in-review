@@ -42,10 +42,15 @@ def make_html(data=None):
         static_view=static_deck(data)
         if static_view:
             title=html_lib.escape(static_view['title'])
+            first_bg=static_view.get('firstBg','#dae9df')
+            music=static_view.get('music','')
+            bgm_tag=f'<audio id="nojs-bgm" autoplay loop preload="auto" src="{music}"></audio>' if music else ''
+            page=page.replace('<html lang="zh-Hans">',f'<html lang="zh-Hans" style="background:{first_bg}">',1)
+            page=page.replace('<body>',f'<body style="background:{first_bg}">',1)
             page=re.sub(r'<title>.*?</title>',lambda m:f'<title>{title}</title>',page,count=1,flags=re.S)
             cls=' class="dark"' if static_view.get('dark') else ''
             page=page.replace('<main id="phone" class="dark" aria-label="我的豆瓣年度总结" hidden>',
-                              f'<main id="phone"{cls} aria-label="{title}">',1)
+                              f'{bgm_tag}<main id="phone"{cls} style="background:{first_bg}" aria-label="{title}">',1)
             page=page.replace('<div id="track"></div>','<div id="track">'+static_view['slides']+'</div>',1)
     return page
 

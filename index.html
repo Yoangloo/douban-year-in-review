@@ -2,16 +2,16 @@
 <html lang="zh-Hans">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; form-action 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; form-action 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <title>豆瓣 年度总结 skill</title>
 <style>
-:root{--paper:#ffffff;--ink:#172235;--line:#e4eaef;--gray:#59697a;--green:#106966;--red:#a23e47;--night:#0e1825;--mist:#b8d8ee;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);--top:clamp(50px,7.4dvh,68px);--bottom:clamp(42px,6.3dvh,62px)}
+:root{--paper:#dae9df;--ink:#172235;--line:#e4eaef;--gray:#59697a;--green:#106966;--red:#a23e47;--night:#0e1825;--mist:#b8d8ee;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);--top:clamp(50px,7.4dvh,68px);--bottom:clamp(42px,6.3dvh,62px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 main,section,header,footer,nav{display:block}
-html,body{width:100%;margin:0;padding:0;background:#ffffff;color:var(--ink)}
-html{overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:y proximity}
+html,body{width:100%;margin:0;padding:0;background:#dae9df;color:var(--ink)}
+html{overflow-x:hidden;overflow-y:scroll;-webkit-overflow-scrolling:touch;overscroll-behavior-y:none;scroll-snap-type:y mandatory}
 body{display:block;font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 h1,h2,p,ol,blockquote{margin:0;padding:0}
 button,input,select,a{font:inherit;color:inherit}
@@ -20,12 +20,15 @@ button{appearance:none}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #457a93;outline-offset:-3px;border-radius:6px}
 [hidden]{display:none!important}
 svg{stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;flex-shrink:0}
-#phone{position:relative;display:block;width:100%;max-width:none;height:auto;margin:0;border-radius:0;box-shadow:none;background:#ffffff;--ui:var(--ink);--accent:#286774;color:var(--ui)}
-#phone.dark{--ui:#f7fafd;--accent:var(--mist)}
-#track{position:relative;display:block;width:100%;height:auto}
-.slide{position:relative;display:block;overflow:hidden;width:100%;background:#dae9df;scroll-snap-align:start}
+#phone{position:relative;display:block;width:100%;max-width:none;height:auto;margin:0;padding:0;border-radius:0;box-shadow:none;background:#dae9df;--ui:var(--ink);--accent:#286774;color:var(--ui)}
+#phone.dark{--ui:#f7fafd;--accent:var(--mist);background:#0b1b2a}
+#track{position:relative;display:block;width:100%;height:auto;margin:0;padding:0}
+.slide{position:relative;display:block;overflow:hidden;width:100%;height:100vh;height:100svh;min-height:150vw;background:#dae9df;scroll-snap-align:start;scroll-snap-stop:always}
+.slide:first-child{overflow:visible}
 .slide.dark{background:#0b1b2a}
-.sheet-size{display:block;width:100%;height:auto;pointer-events:none}
+.sheet-bg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.slide:first-child .sheet-bg{top:-36px;height:calc(100% + 36px)}
+.sheet-plate{position:relative;z-index:2;display:block;width:100%;height:100%;pointer-events:none}
 .canvas{position:absolute;top:3.038%;right:0;bottom:10.886%;left:0;z-index:2;pointer-events:none}
 .copy,.line,.bar,.photo{position:absolute;display:block}
 .copy{line-height:1.15;pointer-events:none}
@@ -135,12 +138,12 @@ dialog [data-close]{flex:none;font-size:29px;font-weight:400;width:44px;height:4
 </style>
 <style id="cinema">
 :root{
-  --paper:#ffffff;--ink:#152e35;--line:#e4eaef;--green:#116862;--red:#a4493c;
+  --paper:#dae9df;--ink:#152e35;--line:#cedbd6;--green:#116862;--red:#a4493c;
   --top:clamp(42px,6.65dvh,68px);--foot:clamp(36px,5.2dvh,51px);
   --band:clamp(42px,min(9.1dvh,19.5vw),96px);--bottom:calc(var(--foot) + var(--band));
   --serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif;
 }
-body{background:#ffffff}
+body{background:#dae9df}
 #phone{--ui:#19383b;--accent:#256c60;box-shadow:none;border-radius:0}
 #phone .matte{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:1;opacity:0}
 .matte::before,.matte::after{
@@ -179,16 +182,17 @@ body{background:#ffffff}
 #phone[data-final] .progress{display:none}
 #phone[data-final] #save{width:calc(100% - 92px);min-height:32px;height:88%;max-height:44px;font-size:15.5px;border-radius:50px;margin-right:46px}
 .static-reel{position:absolute;z-index:3;left:0;right:0;bottom:1.266%;width:100%;height:40.506%;pointer-events:none}
-#phone svg.stock,#phone svg.static-reel,#phone svg.landscape,#phone svg.sheet-size{stroke:none;stroke-width:0}
+#phone svg.stock,#phone svg.static-reel,#phone svg.landscape,#phone svg.sheet-bg,#phone svg.sheet-plate{stroke:none;stroke-width:0}
+#nojs-bgm{position:fixed;width:0;height:0;opacity:0;pointer-events:none}
 html.js,html.js body{height:100%;overflow:hidden;overscroll-behavior:none;scroll-snap-type:none}
 html.js #phone{height:100vh;height:100dvh;overflow:hidden;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 html.js #track{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;touch-action:none;will-change:transform;backface-visibility:hidden;transform:translate3d(0,0,0)}
-html.js .slide{flex:0 0 100%;height:100%;min-height:0;border-bottom:0;backface-visibility:hidden}
+html.js .slide{flex:0 0 100%;height:100%;min-height:0;overflow:hidden;border-bottom:0;backface-visibility:hidden}
 html.js .canvas{top:calc(var(--top) + var(--safe-t));bottom:calc(var(--bottom) + var(--safe-b));container-type:size}
 html.js #phone #track .slide:last-child .canvas{bottom:calc(var(--bottom) + var(--safe-b))}
 html.js #phone .copy{width:0;height:0;line-height:1;font-size:calc(var(--size)*min(100cqw / 390,100cqh / 554))}
 html.js #phone .hud,html.js #phone footer{display:flex}
-html.js .static-reel,html.js .sheet-size{display:none!important}
+html.js .static-reel,html.js .sheet-bg,html.js .sheet-plate{display:none!important}
 @media(min-aspect-ratio:4/5){
   html.js .canvas,html.js #phone .reel,html.js #phone .hud,html.js #phone footer{max-width:min(100%,60vh);margin-inline:auto;left:0;right:0}
 }
@@ -237,7 +241,6 @@ html.js .static-reel,html.js .sheet-size{display:none!important}
   </article>
  </div>
 </section>
-<p id="failure" role="alert"></p>
 <main id="phone" class="dark" aria-label="我的豆瓣年度总结" hidden>
   <div id="track"></div>
   <header class="hud">
@@ -254,6 +257,7 @@ html.js .static-reel,html.js .sheet-size{display:none!important}
     <button id="save" hidden>保存长图 · PNG</button>
   </footer>
 </main>
+<p id="failure" role="alert"></p>
 <dialog id="toc" class="sheet" aria-labelledby="toc-title">
   <header class="dialog-top"><h2 id="toc-title">豆瓣 年度总结 skill</h2>
   <button data-close aria-label="关闭目录">×</button></header>

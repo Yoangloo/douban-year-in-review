@@ -2,6 +2,8 @@
 function startReader() {
   'use strict';
   document.documentElement?.classList?.add('js');
+  const bgm=document.querySelector?.('#nojs-bgm');
+  if(bgm&&bgm.remove){bgm.pause?.();bgm.remove()}
   const $=(selector,root=document)=>root.querySelector(selector);
   const $$=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
   const add=(parent,tag,cls='',s='')=>{
@@ -114,9 +116,16 @@ function startReader() {
     $('#setup',root)?.remove();
     const staticView=createFilm().staticDeck(prepareReview(data));
     $('title',root).textContent=staticView.title;
+    root.style.background=staticView.firstBg;
+    $('body',root).style.background=staticView.firstBg;
     const phoneEl=$('#phone',root);
     phoneEl.hidden=false;
+    phoneEl.style.background=staticView.firstBg;
     phoneEl.classList.toggle('dark',staticView.dark);
+    $('#nojs-bgm',root)?.remove();
+    const bgmEl=document.createElement('audio');
+    bgmEl.id='nojs-bgm';bgmEl.autoplay=true;bgmEl.loop=true;bgmEl.preload='auto';bgmEl.src=staticView.music;
+    phoneEl.before(bgmEl);
     $('#track',root).innerHTML=staticView.slides;
     $('.progress',root).replaceChildren();
     $('#toc .scroll',root).replaceChildren();

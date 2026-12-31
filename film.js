@@ -964,45 +964,105 @@ function createFilm(surface) {
         else{const p=fillAttrs(col,'fill');if(p)body.push('<path d="'+pd+'" stroke="none" '+p+attrs('')+'/>')}
       },
       svg(){
-        return '<svg xmlns="http://www.w3.org/2000/svg" class="'+cls+'" width="'+vw+'" height="'+vh+'" viewBox="'+vx+' '+vy+' '+vw+' '+vh+'" preserveAspectRatio="'+(cls==='static-reel'?'xMidYMax meet':'none')+'" aria-hidden="true"'+(styleAttr?' style="'+esc(styleAttr)+'"':'')+'>'+
+        const par=cls==='static-reel'?'xMidYMax meet':cls==='sheet-plate'?'xMidYMid meet':cls==='sheet-bg-hero'?'xMidYMid slice':'none';
+        const outCls=cls==='sheet-bg-hero'?'sheet-bg':cls;
+        return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="'+outCls+'" width="'+vw+'" height="'+vh+'" viewBox="'+vx+' '+vy+' '+vw+' '+vh+'" preserveAspectRatio="'+par+'" aria-hidden="true"'+(styleAttr?' style="'+esc(styleAttr)+'"':'')+'>'+
           (defs.length?'<defs>'+defs.join('')+'</defs>':'')+body.join('')+'</svg>';
-      }
+      },
+      defs,body
     };
     return ctx;
   }
 
-  // Static normal-flow HTML fallback so WeChat iOS QuickLook (where JavaScript is disabled
-  // and initial container height is 0) renders every card edge-to-edge without outer chrome.
+  let cachedWav='';
+  function musicBoxDataUri(){
+    if(cachedWav)return cachedWav;
+    const sr=8000,step=30/84,beats=64,n=Math.round(beats*step*sr);
+    const mixBuf=new Float32Array(n);
+    const chords=[
+      [50,57,62,66,69,76],[49,57,61,64,69,73],
+      [47,54,59,62,66,73],[43,50,57,59,62,69],
+      [42,49,57,61,66,69],[43,50,55,59,62,71],
+      [45,52,57,62,64,69],[45,52,57,61,64,71]
+    ];
+    const melody=[4,5,3,4,2,4,3,5,3,4,5,3,2,4,3,4];
+    const addBell=(midi,when,vol,hold)=>{
+      const hz=440*Math.pow(2,(midi-69)/12);
+      for(const [ratio,gain,decay] of [[1,vol,hold],[2.006,vol*.21,hold*.46],[3.98,vol*.038,.28]]){
+        const freq=hz*ratio;
+        if(freq>=sr*.46)continue;
+        const len=Math.min(n,Math.round(Math.min(decay+.04,4.8)*sr));
+        const s0=Math.round(when*sr),att=Math.max(1,Math.round(.025*sr));
+        const invTau=Math.log(Math.max(gain/.00001,2))/(Math.max(.02,decay)*sr);
+        const w=TAU*freq/sr;
+        for(let i=0;i<len;i++){
+          const env=i<att?gain*(i/att):gain*Math.exp(-(i-att)*invTau);
+          mixBuf[(s0+i)%n]+=Math.sin(w*i)*env;
+        }
+      }
+    };
+    for(let beat=0;beat<beats;beat++){
+      const bar=Math.floor(beat/8)%8,k=beat%8,notes=chords[bar],at=beat*step;
+      if(k===0)addBell(notes[0],at,.14,4.4);
+      if(k%2===0)addBell(notes[[2,1,3,1][k/2]],at,.053,2.65);
+      if(k===0||k===3)addBell(notes[melody[bar*2+Number(k===3)]],at+.018,.096,3.75);
+      if(k===6&&bar%2===1)addBell(notes[2]+12,at,.06,2.6);
+    }
+    let peak=1e-6;
+    for(let i=0;i<n;i++)if(Math.abs(mixBuf[i])>peak)peak=Math.abs(mixBuf[i]);
+    const wav=new Uint8Array(44+n),dv=new DataView(wav.buffer);
+    const put=(o,s)=>{for(let i=0;i<s.length;i++)wav[o+i]=s.charCodeAt(i)};
+    put(0,'RIFF');dv.setUint32(4,36+n,true);put(8,'WAVEfmt ');
+    dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);
+    dv.setUint32(24,sr,true);dv.setUint32(28,sr,true);dv.setUint16(32,1,true);dv.setUint16(34,8,true);
+    put(36,'data');dv.setUint32(40,n,true);
+    const rng=seed(84);
+    for(let i=0;i<n;i++){
+      const v=128+(mixBuf[i]/peak*.76)*124+(rng()-rng())*.5;
+      wav[44+i]=v<0?0:v>255?255:Math.round(v);
+    }
+    let b64='';
+    if(typeof Buffer!=='undefined')b64=Buffer.from(wav).toString('base64');
+    else{
+      let bin='';
+      for(let i=0;i<wav.length;i+=8192)bin+=String.fromCharCode(...wav.subarray(i,i+8192));
+      b64=btoa(bin);
+    }
+    cachedWav='data:audio/wav;base64,'+b64;
+    return cachedWav;
+  }
+
+  // Static unified SVG-plate fallback so WeChat iOS QuickLook (where JavaScript is disabled)
+  // locks every glyph and photo inside viewBox 0..390, snaps one page per swipe, and has zero outer border.
   function staticDeck(report){
-    const W=390,H=680,{cards,art}=report;
+    const W=390,H=768,Y0=18,{cards,art}=report;
+    const f=n=>Number(n.toFixed(2));
     const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-    const px=x=>(x/W*100).toFixed(4)+'%',py=y=>(y/H*100).toFixed(4)+'%';
-    const posStyle=n=>'left:'+px(n.x)+';top:'+py(n.y)+';width:'+px(n.w)+';height:'+py(n.h)+';'+
-      (n.r?'border-radius:'+(n.r/W*100).toFixed(3)+'vw;':'');
     const imageData=id=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(art[id]?.data||'')?art[id].data:'';
     const charW=ch=>{
       const code=ch.codePointAt(0);
-      if(ch===' ')return .29;
-      if(/[iljtf.,:;!'|/]/.test(ch))return .33;
-      if(/[mwMW%％]/.test(ch))return .86;
-      if(/[0-9]/.test(ch))return .58;
-      if(/[A-Z]/.test(ch))return .68;
-      if(code<128)return .54;
-      return 1;
+      if(ch===' ')return .31;
+      if(/[iljtf.,:;!'|/]/.test(ch))return .36;
+      if(/[mwMW%％]/.test(ch))return .88;
+      if(/[0-9]/.test(ch))return .6;
+      if(/[A-Z]/.test(ch))return .71;
+      if(code<128)return .57;
+      return 1.03;
     };
     const measure=(s,size)=>{let sum=0;for(const ch of s)sum+=charW(ch)*size;return sum};
     const wrap=n=>{
       let size=n.size,lines=[],gaps=[],extra=0;
+      const limit=Math.max(24,n.w-2);
       const single=s=>measure(s,size);
-      for(let trial=0;trial<55;trial++){
+      for(let trial=0;trial<58;trial++){
         lines=[];gaps=[];extra=0;
         for(const para of n.s.split('\n')){
           if(!para.trim()){if(lines.length)extra+=.52;continue}
           let buf='';
           const chunks=para.match(/\d+(?:[,.]\d+)*(?:[%％])?|[a-zA-Z]+|./gu)||[];
-          const atoms=chunks.flatMap(t=>single(t)>n.w?Array.from(t):[t]);
+          const atoms=chunks.flatMap(t=>single(t)>limit?Array.from(t):[t]);
           for(const chr of atoms){
-            if(buf&&single(buf+chr)>n.w-.5){
+            if(buf&&single(buf+chr)>limit){
               if(/[。，、？！：’”）】》…,.!?%]/u.test(chr)&&Array.from(buf).length>=2){
                 const parts=buf.trimEnd().match(/\d+(?:[,.]\d+)*(?:[%％])?|[a-zA-Z]+|./gu);
                 if(!parts||parts.length<2){buf+=chr;continue}
@@ -1017,54 +1077,100 @@ function createFilm(surface) {
           if(buf){lines.push(buf);gaps.push(extra)}
         }
         const orphan=lines.length>1&&n.lines>1&&n.w>205&&n.size<25&&single(lines.at(-1))<size*2.2;
-        if(lines.length+extra<=n.lines&&lines.every(s=>single(s)<=n.w+.3)&&(!orphan||trial>=2))break;
-        size*=.976;
+        if(lines.length+extra<=n.lines&&lines.every(s=>single(s)<=n.w)&&(!orphan||trial>=2))break;
+        size*=.974;
       }
       return {fontSize:size,parts:lines.map((s,i)=>({s,y:n.y+(i+gaps[i])*size*n.lead}))};
     };
+    const serifFam='&quot;Songti SC&quot;,&quot;STSong&quot;,&quot;Noto Serif CJK SC&quot;,serif';
+    const sansFam='-apple-system,BlinkMacSystemFont,&quot;PingFang SC&quot;,&quot;Hiragino Sans GB&quot;,sans-serif';
+    const svgFill=col=>{
+      if(typeof col==='string'&&/^#[0-9a-fA-F]{8}$/.test(col)){
+        const a=f(parseInt(col.slice(7,9),16)/255);
+        return 'fill="'+col.slice(0,7)+'" fill-opacity="'+a+'"';
+      }
+      return 'fill="'+esc(col)+'"';
+    };
     const slides=cards.map((card,i)=>{
       const pal=palette[i%palette.length];
-      const bgSvg=svgRecorder(0,0,390,790,'p'+i+'_','sheet-size');
-      if(!card.dark)paper(bgSvg,i,390,790,'svg');
-      const heroes=[],content=[];
+      let heroSrc='';
+      for(const raw of card.nodes){
+        if(raw.k==='photo'&&raw.fade==='hero'){heroSrc=imageData(raw.id);break}
+      }
+      const bgSvg=svgRecorder(0,0,W,H,'b'+i+'_',heroSrc?'sheet-bg-hero':'sheet-bg');
+      if(heroSrc){
+        const gid='hf'+i;
+        bgSvg.defs.push('<linearGradient id="'+gid+'" x1="0" y1="0" x2="0" y2="1">'+
+          '<stop offset="0" stop-color="#03060a" stop-opacity="0.8"/>'+
+          '<stop offset="0.26" stop-color="#03060a" stop-opacity="0.48"/>'+
+          '<stop offset="0.49" stop-color="#03060a" stop-opacity="0.02"/>'+
+          '<stop offset="0.63" stop-color="#03060a" stop-opacity="0.15"/>'+
+          '<stop offset="0.8" stop-color="#03060a" stop-opacity="0.77"/>'+
+          '<stop offset="1" stop-color="#03060a" stop-opacity="0.91"/></linearGradient>');
+        bgSvg.body.push('<image x="0" y="0" width="'+W+'" height="'+H+'" preserveAspectRatio="xMidYMid slice" href="'+esc(heroSrc)+'" xlink:href="'+esc(heroSrc)+'"/>');
+        bgSvg.body.push('<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="url(#'+gid+')"/>');
+      }else if(!card.dark){
+        paper(bgSvg,i,W,H,'svg');
+      }
+      const plateSvg=svgRecorder(0,0,W,H,'s'+i+'_','sheet-plate');
+      plateSvg.holeColor=card.dark?'#0b1b2a':pal[0];
+      let pSeq=0;
       for(const raw of card.nodes){
         const n={...raw};
-        if(n.k==='text'){
+        if(n.k==='photo'){
+          if(n.fade==='hero')continue;
+          const src=imageData(n.id);
+          if(!src)continue;
+          const cid='pc'+i+'_'+(++pSeq),py=f(Y0+n.y),r=f(n.r||0);
+          plateSvg.defs.push('<clipPath id="'+cid+'"><rect x="'+f(n.x)+'" y="'+py+'" width="'+f(n.w)+'" height="'+f(n.h)+'"'+(r?' rx="'+r+'" ry="'+r+'"':'')+'/></clipPath>');
+          let fadeRect='';
+          if(n.fade){
+            const fid='pf'+i+'_'+pSeq;
+            plateSvg.defs.push('<linearGradient id="'+fid+'" x1="0" y1="0" x2="0" y2="1">'+
+              '<stop offset="0.02" stop-color="#030c14" stop-opacity="0"/>'+
+              '<stop offset="0.48" stop-color="#030c14" stop-opacity="0.65"/>'+
+              '<stop offset="1" stop-color="#030a13" stop-opacity="0.92"/></linearGradient>');
+            fadeRect='<rect x="'+f(n.x)+'" y="'+py+'" width="'+f(n.w)+'" height="'+f(n.h)+'" fill="url(#'+fid+')"/>';
+          }
+          plateSvg.body.push('<g clip-path="url(#'+cid+')"><image x="'+f(n.x)+'" y="'+py+'" width="'+f(n.w)+'" height="'+f(n.h)+'" preserveAspectRatio="xMidYMid slice" href="'+esc(src)+'" xlink:href="'+esc(src)+'"/>'+fadeRect+'</g>');
+        }else if(n.k==='coast'){
+          plateSvg.save();plateSvg.translate(n.x,Y0+n.y);
+          landscape(plateSvg,0,n.w,n.h);
+          plateSvg.restore();
+        }else if(n.k==='box'){
+          const col=n.h===1&&!card.dark?'#223e3e29':n.fill;
+          const r=f(n.r||0);
+          plateSvg.body.push('<rect x="'+f(n.x)+'" y="'+f(Y0+n.y)+'" width="'+f(n.w)+'" height="'+f(n.h)+'"'+(r?' rx="'+r+'" ry="'+r+'"':'')+' stroke="none" '+svgFill(col)+'/>');
+        }else if(n.k==='text'){
           if(n.weight<=500)n.weight=400;
           n.display=n.size>=25&&(n.y<160||i===0);
           const {fontSize,parts}=wrap(n);
           if(n.display&&parts.length>1&&parts[0].s.endsWith('，'))parts[0].color=pal[3];
-          const vw=(fontSize/W*100).toFixed(3)+'vw';
+          const anchor=n.align==='right'?'end':n.align==='center'?'middle':'start';
+          const tx=f(n.x+(n.align==='right'?n.w:n.align==='center'?n.w/2:0));
+          const weight=n.display?800:n.weight;
+          const fam=n.display?serifFam:sansFam;
           for(const part of parts){
-            const color=part.color||n.fill;
-            content.push('<p class="copy '+n.align+(n.display?' display':'')+'" style="left:'+px(n.x)+';width:'+px(n.w)+';top:'+py(part.y)+';text-align:'+n.align+';font-size:'+vw+';line-height:1.15;font-weight:'+n.weight+';color:'+color+';white-space:nowrap"><span style="color:'+color+'">'+esc(part.s)+'</span></p>');
+            const color=part.color||(n.display&&!card.dark?'#152f35':n.fill);
+            const ty=f(Y0+part.y+fontSize*.84);
+            const est=measure(part.s,fontSize);
+            const clampLen=est>n.w?' textLength="'+f(n.w)+'" lengthAdjust="spacingAndGlyphs"':'';
+            plateSvg.body.push('<text x="'+tx+'" y="'+ty+'" font-size="'+f(fontSize)+'" font-weight="'+weight+'" font-family="'+fam+'" '+svgFill(color)+(anchor!=='start'?' text-anchor="'+anchor+'"':'')+(n.display?' letter-spacing="-0.02em"':'')+clampLen+' stroke="none">'+esc(part.s)+'</text>');
           }
-        }else if(n.k==='coast'){
-          const cSvg=svgRecorder(0,0,n.w*2,n.h*2,'l'+i+'_','landscape',posStyle(n));
-          landscape(cSvg,0,n.w*2,n.h*2);
-          content.push(cSvg.svg());
-        }else if(n.k==='box'){
-          content.push('<div class="'+(n.h===1?'bar hair':'bar')+'" style="'+posStyle(n)+'background:'+n.fill+'"></div>');
-        }else if(n.k==='photo'){
-          const src=imageData(n.id);
-          if(!src)continue;
-          const hero=n.fade==='hero';
-          const focus=(n.focus||[.5,.42]).map(x=>(x*100).toFixed(1)+'%').join(' ');
-          const tag='<div class="photo'+(hero?' hero cover':n.fade?' lower':'')+'" aria-hidden="true"'+(hero?'':' style="'+posStyle(n)+'"')+'><img alt="" draggable="false" style="object-position:'+focus+'" src="'+esc(src)+'"></div>';
-          (hero?heroes:content).push(tag);
         }
       }
       const top=card.portrait?portraitStart:(card.globe||0);
-      const rSvg=svgRecorder(0,-320,390,320,'r'+i+'_','static-reel');
-      rSvg.holeColor=card.dark?'#0b1b2a':pal[0];
-      paint(rSvg,{position:i,orbit:top?1:0,space:top?72+(680-top):250,band:64,
-                  portrait:!!card.portrait,pose:card.portrait==='summit'?1:0});
+      plateSvg.save();plateSvg.translate(0,762);
+      paint(plateSvg,{position:i,orbit:top?1:0,space:top?66+(680-top):246,band:64,
+                      portrait:!!card.portrait,pose:card.portrait==='summit'?1:0});
+      plateSvg.restore();
       const bg=card.dark?'#0b1b2a':pal[0];
       const dataAttrs=(card.globe?' data-globe="'+card.globe+'"':'')+(card.portrait?' data-portrait="'+card.portrait+'"':'');
       return '<section class="slide'+(card.dark?' dark':'')+'" aria-label="'+esc(card.label)+'" style="background:'+bg+';--pigment:'+pal[3]+'"'+dataAttrs+'>'+
-        bgSvg.svg()+heroes.join('')+'<div class="canvas">'+content.join('')+'</div>'+rSvg.svg()+'</section>';
+        bgSvg.svg()+plateSvg.svg()+'</section>';
     }).join('');
-    return {title:report.name+'的豆瓣年度总结',dark:Boolean(cards[0]?.dark),slides};
+    const firstBg=cards[0]?.dark?'#0b1b2a':palette[0][0];
+    return {title:report.name+'的豆瓣年度总结',dark:Boolean(cards[0]?.dark),firstBg,music:musicBoxDataUri(),slides};
   }
 
   return {paper,landscape,frames,paint,palette,plate,mount,intro,staticDeck};
