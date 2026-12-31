@@ -111,9 +111,13 @@ function startReader() {
     const root=document.documentElement.cloneNode(true);
     $('#setup',root)?.remove();
     $('#payload',root).textContent=JSON.stringify(data).replace(/</g,'\\u003c');
-    // Re-inject the three known pure definitions when opened from a downloaded folder.
-    const sources=[readDoubanGrid.toString(),prepareReview.toString(),startReader.toString()+'\nstartReader();'];
-    $$('script[src]',root).forEach((s,i)=>{s.removeAttribute('src');s.textContent=sources[i]});
+    const sources={'browser.js':readDoubanGrid.toString(),'review.js':prepareReview.toString(),
+      'film.js':createFilm.toString(),'reader.js':startReader.toString()+'\nstartReader();'};
+    $$('script[src]',root).forEach(s=>{
+      const src=s.getAttribute('src');
+      if(!Object.hasOwn(sources,src))throw Error('无法识别脚本。');
+      s.removeAttribute('src');s.textContent=sources[src];
+    });
     return new Blob(['<!doctype html>\n',root.outerHTML],{type:'text/html;charset=utf-8'});
   }
   function synthetic(year){
@@ -132,6 +136,7 @@ function startReader() {
   const value=JSON.parse($('#payload').textContent);
   if(!value){
     $('#setup').hidden=false;
+    if(typeof createFilm==='function'&&$('#leader'))createFilm().intro($('#leader'));
     $('#year').value=new Date().getFullYear();
     const resetPrompt=()=>{
       $('#status').textContent='';$('#generated').hidden=true;$('#make').hidden=false;
@@ -202,19 +207,21 @@ function startReader() {
       const home=add($('.scroll',toc),'button','hi','返回生成页');
       home.style.cssText='min-height:52px;font-size:17px';home.onclick=()=>location.reload();
     }
-    const W=390,H=680;
+    const W=390,H=680,film=createFilm();
     const px=x=>x/W*100+'%',py=y=>y/H*100+'%';
     const position=(node,n)=>{
       Object.assign(node.style,{left:px(n.x),top:py(n.y),width:px(n.w),height:py(n.h)});
       if(n.r)node.style.borderRadius='min('+n.r/W*100+'cqw,'+n.r/H*100+'cqh)';
     };
     const probe=document.createElement('canvas').getContext('2d');
-    const font=(w,size)=>w+' '+size+'px -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif';
+    const font=(n,size)=>n.weight+' '+size+'px '+(n.display?
+      '"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif':
+      '-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif');
     const layout=n=>{
       let size=n.size,lines=[];
       const single=s=>probe.measureText(s).width;
       for(let trial=0;trial<55;trial++){
-        probe.font=font(n.weight,size);
+        probe.font=font(n,size);
         lines=[];
         for(const para of n.s.split('\n')){
           let buf='';
@@ -266,20 +273,30 @@ function startReader() {
     cards.forEach((card,i)=>{
       const slide=add(track,'section','slide'+(card.dark?' dark':''));
       slide.style.background=card.bg;slide.setAttribute('aria-label',card.label);
+      if(card.globe)slide.dataset.globe=card.globe;
       add($('.progress'),'i');
       const link=add($('.scroll',toc),'button','',card.label);link.dataset.go=i;
       const body=add(slide,'div','canvas');
       for(const n of card.nodes){
         if(n.k==='text'){
           if(n.weight<=500)n.weight=400;
+          n.display=n.size>=25&&(n.y<160||i===0);
           layout(n);
-          for(const part of n.parts){
-            const holder=add(body,'p','copy '+n.align);
-            holder.style.cssText='--size:'+n.fontSize+';left:'+px(n.x+(n.align==='right'?n.w:n.align==='center'?n.w/2:0))+';top:'+py(part.y)+';font-weight:'+n.weight+';color:'+n.fill;
-            add(holder,'span','line',part.s);
+          if(n.display&&n.parts.length>1&&n.parts[0].s.endsWith('，')){
+            n.parts[0].color=film.palette[i%film.palette.length][3];
           }
+          for(const part of n.parts){
+            const holder=add(body,'p','copy '+n.align+(n.display?' display':''));
+            holder.style.cssText='--size:'+n.fontSize+';left:'+px(n.x+(n.align==='right'?n.w:n.align==='center'?n.w/2:0))+';top:'+py(part.y)+';font-weight:'+n.weight+';color:'+n.fill;
+            const line=add(holder,'span','line',part.s);
+            if(part.color)line.style.color=part.color;
+          }
+        }else if(n.k==='coast'){
+          const el=add(body,'canvas','landscape');el.width=n.w*2;el.height=n.h*2;
+          position(el,n);el.setAttribute('aria-hidden','true');
+          film.landscape(el.getContext('2d'),0,el.width,el.height);
         }else if(n.k==='box'){
-          const el=add(body,'div','bar');position(el,n);el.style.background=n.fill;
+          const el=add(body,'div',n.h===1?'bar hair':'bar');position(el,n);el.style.background=n.fill;
         }else if(n.k==='photo'){
           const hero=n.fade==='hero';
           const b=add(body,'button','photo'+(hero?' hero cover':n.fade?' lower':''));
@@ -303,11 +320,11 @@ function startReader() {
       }
     });
     const slides=$$('.slide'),progress=$$('.progress i');
+    const reel=film.mount(phone,track,slides);
     let current=0, locked=false, releaseTimer, suppress=0, drag=null;
 
     function move(px=0,smooth=false) {
-      track.classList.toggle('ease',smooth);
-      track.style.transform='translate3d(0,calc('+(-current*100)+'% + '+px+'px),0)';
+      reel.seek(current-px/track.clientHeight,smooth,unlock);
     }
     function render() {
       const last=current===slides.length-1;
@@ -327,7 +344,6 @@ function startReader() {
       save.hidden=!last;
     }
     function unlock() {locked=false;clearTimeout(releaseTimer)}
-    track.addEventListener('transitionend',e=>{if(e.target===track)unlock()});
     function go(to,jump=false) {
       if((locked&&!jump)||modal()) return;
       const target=Math.max(0,Math.min(to,slides.length-1));
@@ -339,7 +355,7 @@ function startReader() {
       }
       move(0,animate);
       unlock();
-      if(animate){locked=true;releaseTimer=setTimeout(unlock,475)}
+      if(animate){locked=true;releaseTimer=setTimeout(unlock,900)}
     }
     render();
     next.onclick=()=>go(current+1);
@@ -526,22 +542,27 @@ function startReader() {
           ctx.fillStyle=gradient;ctx.fillRect(n.x,n.y,n.w,n.h);
         }
       }
-      for(const card of cards){
-        ctx.fillStyle=card.bg;ctx.fillRect(0,0,W,H);
+      for(const [index,card] of cards.entries()){
         ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
-        for(const n of card.nodes){
-          if(n.k==='box'||n.k==='photo'){
+        film.plate(ctx,index,card.globe);
+        for(const source of card.nodes){
+          const n={...source,y:source.y*.9,h:source.h===1?1:source.h*.9};
+          if(n.k==='box'||n.k==='photo'||n.k==='coast'){
             ctx.save();ctx.beginPath();
             if(n.r&&ctx.roundRect)ctx.roundRect(n.x,n.y,n.w,n.h,n.r);
             else ctx.rect(n.x,n.y,n.w,n.h);
             ctx.clip();
-            if(n.k==='photo')await photo(n);
+            if(n.k==='coast'){ctx.translate(n.x,n.y);film.landscape(ctx,0,n.w,n.h)}
+            else if(n.k==='photo')await photo(n);
             else{ctx.fillStyle=n.fill;ctx.fillRect(n.x,n.y,n.w,n.h)}
             ctx.restore();
           }else if(n.k==='text'){
-            ctx.font=font(n.weight,n.fontSize);ctx.textAlign=n.align;ctx.fillStyle=n.fill;ctx.textBaseline='middle';
+            ctx.font=font(n,n.fontSize);ctx.textAlign=n.align;ctx.textBaseline='middle';
             const left=n.x+(n.align==='center'?n.w/2:n.align==='right'?n.w:0);
-            for(const part of n.parts)ctx.fillText(part.s,left,part.y+n.fontSize*.51);
+            for(const part of n.parts){
+              ctx.fillStyle=part.color||n.fill;
+              ctx.fillText(part.s,left,part.y*.9+n.fontSize*.51);
+            }
           }
         }
         ctx.restore();

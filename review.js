@@ -112,8 +112,8 @@ function prepareReview(input) {
     return c.length?(c[Math.floor((c.length-1)/2)]+c[Math.floor(c.length/2)])/2:null;
   };
   const dateTitle=rows.at(-1).watch===rows[0].watch?String(rows[0].watch):rows.at(-1).watch+' — '+rows[0].watch;
-  const C={white:'#f8fafc',ink:'#142436',copy:'#344558',secondary:'#53667c',blue:'#155f74',high:'#126864',low:'#a33e4c',
-           grey:'#dce4eb',mist:'#b5d7ee',base:'#f7f9fc',dark:'#0b1b2a',black:'#101d29',red:'#bb5a5b',bar:'#38817f'};
+  const C={white:'#f8fafc',ink:'#152f35',copy:'#304348',secondary:'#455e64',blue:'#195e68',high:'#09665b',low:'#a33e3c',
+           grey:'#2849492b',mist:'#b5d7ee',base:'#e4ece8',dark:'#0b1b2a',black:'#101d29',red:'#c95e48',bar:'#32817a'};
   const width=s=>Array.from(s).reduce((sum,c)=>sum+(/[ \t]/.test(c)?.32:/[a-zA-Z0-9,.'":()%-]/.test(c)?.59:1),0);
   function cut(value,w){
     if(width(value)<=w)return value;
@@ -144,7 +144,9 @@ function prepareReview(input) {
           if(!words)return;
           return push({k:'text',x,y,s:String(words),size,weight,fill,w,align,lines,lead});
         },
-        heading(s,y=16,size=31){return api.t(22,y,s,size,690,color,346,'left',2,1.27)},
+        heading(s,y=16,size=31){return api.t(22,y,s,size,750,color,346,'left',2,1.27)},
+        coast(x,y,w,h){push({k:'coast',x,y,w,h,r:7})},
+        globe(y){p.globe=y},
         body(y,s,lines=2,size=17.4,weight=440){return api.t(22,y,s,size,weight,dark?C.white:C.copy,346,'left',lines,1.54)},
         box(x,y,w,h,fill,r=0){return push({k:'box',x,y,w,h,fill,r})},
         divider(y){return api.box(22,y,346,1,dark?'#304556':C.grey)},
@@ -217,31 +219,21 @@ function prepareReview(input) {
 
   // First page and the requested calendar year. The latter never silently rolls back.
   {
-    const p=deck.page('你的观影记录',true);
+    const p=deck.page('你的观影记录');
     const cover=book.get(String(narrative.cover))||top(withPic.filter(r=>art[r.id].wide))||top(withPic);
     if(hasPic(cover)){
-      p.pic(cover,0,0,390,680,'hero',0);
+      p.pic(cover,22,222,346,242,false,7);
       used.add(cover.id);
     }else{
-      const activity=new Map();
-      for(const r of rows)activity.set(r.date,(activity.get(r.date)||0)+1);
-      const series=[...activity.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-132);
-      const max=Math.max(...series.map(s=>s[1]));
-      const count=series.length;
-      const w=Math.min(40,345/count);
-      series.forEach(([d,n],i)=>{
-        const h=14+135*Math.sqrt(n/max);
-        p.box(22+i*w,430-h,w*.72,h,n===max?'#c5e5fa':'#55879d',Math.min(3,w*.28));
-      });
-      p.body(455,num(activity.size)+' 个日子里，你在豆瓣留下了标记。',1,16.4);
+      p.coast(22,222,346,242);
     }
-    p.t(22,42,dateTitle,20,580,C.mist);
-    p.t(22,87,clean(name,9)+'的',37,640,C.white);
-    p.t(22,145,years.length===10&&recent.watch-old.watch===9?'观影十年':years.length>1?'观影这几年':'年度观影记',45,710,C.white);
-    p.t(21,510,num(rows.length)+' 部作品',45,700,C.white);
-    p.t(22,590,all.comments?'写下 '+num(all.comments)+' 条短评。':'共有 '+num(all.n)+' 条看过标记。',18.6,450,C.white);
-    p.t(22,624,all.rated?'其中 '+num(all.stars[5])+' 部，拿到了你的五星。':'这次从日期和选片说起。',18.6,450,C.white);
-    p.hit(all,18,504,352,156);
+    p.t(23,27,dateTitle,19,540,C.high);
+    p.t(22,67,clean(name,9)+'的',42,750,C.ink);
+    p.t(22,126,years.length===10&&recent.watch-old.watch===9?'观影十年':years.length>1?'观影这几年':'年度观影记',53,800,C.ink);
+    p.t(21,495,num(rows.length)+' 部作品',48,740,C.ink);
+    p.t(22,581,all.comments?'在豆瓣写下 '+num(all.comments)+' 条短评。':'在 '+num(new Set(rows.map(r=>r.date)).size)+' 个日子里留下了标记。',18.5,450,C.copy);
+    p.t(22,616,all.rated?'有 '+num(all.stars[5])+' 次，你点亮了第五颗星。':'这次从日期和选片说起。',18.5,450,C.copy);
+    p.hit(all,18,490,352,164);
   }
 
   function preference(){
@@ -406,7 +398,15 @@ function prepareReview(input) {
     const topRows=unique([lead,low,...tallies].filter(Boolean)).slice(0,era?6:7);
     if(era)topRows.sort((a,b)=>a.label.localeCompare(b.label));
     else topRows.sort(many);
-    const end=p.table(206,name,topRows,36);
+    const end=p.table(geo?195:206,name,topRows,geo?33:36);
+    if(geo){
+      const note=low?.low&&min>=3&&low.lowRate>lead.lowRate
+        ? clean(groupTitle(low),9)+'有 '+num(low.rated)+' 部打过分，'+num(low.low)+' 部得一两星。'
+        : '合拍作品在每个相关地区各记一次。';
+      p.body(end+13,note,2,16.2);
+      p.globe(end+68);
+      return;
+    }
     const avail=lead.rows.filter(hasPic);
     if(avail.length&&topRows.length<=5){
       p.strip(avail,end+20,Math.min(199,644-end-20));
@@ -414,7 +414,6 @@ function prepareReview(input) {
       const line=clean(groupTitle(low),9)+'这一组，'+low.rated+' 部打过分，'+low.low+' 部只得一两星。';
       p.body(end+21,line,2,17,550);
       if(topRows.length<7)galleryOrQuote(p,low.rows,end+90,Math.min(147,660-end-90));
-      else if(geo)p.body(end+95,'合拍作品在每个相关地区各记一次。',2,16);
       else if(!era)p.body(end+95,'每部作品可以属于多个类型。',2,16);
     }else if(end<=492)galleryOrQuote(p,lead.rows,end+20,Math.min(160,656-end-20));
   };
@@ -494,7 +493,7 @@ function prepareReview(input) {
     let right=said.filter(r=>r!==left&&r.comment!==left.comment).sort((a,b)=>Number(b.date===left?.date)-Number(a.date===left?.date)||Number(hasPic(b))-Number(hasPic(a))||(a.star||3)-(b.star||3))[0];
     if(explicit)[left,right]=explicit.map(x=>book.get(String(x.id)));
     if(left&&right){
-      const p=deck.page('两段原话',true);
+      const p=deck.page('两段原话');
       const same=left.date===right.date;
       p.heading(narrative.pairTitle||(same?'同一天，两段短评。':'两部作品，两段原话。'),16,29);
       p.body(106,same?left.date+'，你在这两部作品旁写下这些话。':'从 '+num(said.length)+' 条短评里，读两段你自己的话。',2,17);
@@ -507,14 +506,14 @@ function prepareReview(input) {
           p.t(34,y+104,short(r)+(r.star?'  '+r.star+' 星':''),16.2,520,C.white,321);
           p.t(34,y+137,q,19,620,C.white,320,'left',2,1.38);
         }else{
-          p.t(22,y,short(r)+(r.star?'  '+r.star+' 星':''),18.6,600,C.mist);
-          p.t(22,y+40,q,19.3,510,C.white,346,'left',5,1.45);
+          p.t(22,y,short(r)+(r.star?'  '+r.star+' 星':''),18.6,600,C.high);
+          p.t(22,y+40,q,19.3,510,C.ink,346,'left',5,1.45);
           p.divider(y+201);
           p.detail(r,22,y,346,196);
         }
       });
     }else if(said.length){
-      const p=deck.page('你留下的那句话',true);
+      const p=deck.page('你留下的那句话');
       p.heading('你留下的那句话');
       p.quote(said[0],110,340);
     }

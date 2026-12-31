@@ -18,7 +18,7 @@ from collect import (ASK, MIN_DELAY, ReviewError, account, collect, from_file, f
                      image_type, page_url, pause_after_save, plain, read_json, save_host_page, write_json)
 
 ROOT=Path(__file__).resolve().parent
-SCRIPTS=('browser.js','review.js','reader.js')
+SCRIPTS=('browser.js','review.js','film.js','reader.js')
 
 
 def make_html(data=None):

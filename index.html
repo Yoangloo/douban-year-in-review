@@ -21,7 +21,6 @@ svg{stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:r
 #phone{position:relative;isolation:isolate;overflow:hidden;background:var(--paper);width:100%;height:100vh;height:100dvh;max-width:510px;--ui:var(--ink);--accent:#286774;color:var(--ui);-webkit-user-select:none;user-select:none}
 #phone.dark{--ui:#f7fafd;--accent:var(--mist)}
 #track{position:absolute;inset:0;display:flex;flex-direction:column;touch-action:pinch-zoom;will-change:transform;transform:translate3d(0,0,0)}
-#track.ease{transition:transform .44s cubic-bezier(.22,.74,.19,1)}
 .slide{position:relative;overflow:hidden;flex:0 0 100%;width:100%;min-height:0}
 .canvas{position:absolute;inset:calc(var(--top) + var(--safe-t)) 0 calc(var(--bottom) + var(--safe-b));container-type:size;pointer-events:none}
 .copy,.line,.bar,.hit,.photo{position:absolute;display:block}
@@ -65,7 +64,6 @@ footer #prev{opacity:.66}
  #phone{width:min(100%,80dvh)}
  :root{--top:36px;--bottom:32px;--safe-b:0px}.hud{padding-top:4px}.hud button,footer button,#save{min-height:30px;font-size:13px}
 }
-@media(prefers-reduced-motion:reduce){#track.ease{transition:none}}
 dialog{border:none;padding:0;max-width:none;width:min(100vw,510px);height:min(92vh,950px);height:min(92dvh,950px);max-height:calc(100dvh - var(--safe-t));margin:auto;border-radius:22px;background:var(--paper);color:var(--ink);overflow:hidden;overscroll-behavior:contain;box-shadow:0 14px 80px #0003}
 dialog[open]{display:flex;flex-direction:column}
 dialog::backdrop{background:rgba(10,14,16,.56)}
@@ -151,13 +149,13 @@ button.group:active,#toc button[data-go]:active,.result:active{background:#11624
 #phone[data-final] #save{width:calc(100% - 90px)}
 #phone[data-final] footer{gap:5px}
 #phone .copy .line{font-variant-numeric:normal}
-#setup{position:fixed;inset:0;overflow-y:auto;display:flex;align-items:flex-start;background:#eaf0f4}
-#start{margin:auto;width:min(100%,470px);background:#f9fbfc;border-radius:24px;overflow:hidden;box-shadow:0 24px 80px #10233815}
-#intro{position:relative;isolation:isolate;padding:28px 26px 36px;background:#102536;color:#f9fcfe;overflow:hidden}
-#intro svg{position:absolute;top:0;right:0;width:100%;height:100%;z-index:-1;stroke:none}
-#intro h1{font-size:18px;font-weight:565;letter-spacing:.025em;color:#c8e5f7}
-#intro p{font-size:clamp(28px,8vw,39px);line-height:1.3;font-weight:680;letter-spacing:.01em;margin:40px 0 0}
-#start article{padding:28px 26px 24px}
+#setup{position:fixed;inset:0;overflow-y:auto;display:flex;align-items:flex-start;background:#cedfdb}
+#start{margin:auto;width:min(100%,470px);background:#f0f4ec;border-radius:24px;overflow:hidden;box-shadow:0 24px 80px #10233815}
+#intro{position:relative;isolation:isolate;overflow:hidden;color:#15373a;aspect-ratio:420/222}
+#leader{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+#intro h1{position:absolute;top:10%;left:5.64%;font-size:16px;font-weight:580;color:#265d58}
+#intro p{position:absolute;top:30%;left:5.64%;font:800 clamp(20px,6.4vw,30px)/1.39 "Songti SC","STSong","Noto Serif CJK SC",serif;letter-spacing:-.03em}
+#start article{padding:26px 5.64% 24px;background:linear-gradient(170deg,#dae9df,#f3f5ed 50%,#e4ebe3)}
 #start label{font-weight:600;font-size:18px}
 #account,#year,#prompt{width:100%;border:1px solid #bdcbd9;border-radius:12px;padding:13px 12px;margin:10px 0 14px;background:white;font:inherit;font-size:16px;line-height:1.45;color:#142436}
 #start .primary,#start .secondary{display:block;padding:13px 12px;text-align:center;border-radius:12px;font-size:17px;line-height:1.4;font-weight:580;width:100%}
@@ -182,34 +180,77 @@ button.group:active,#toc button[data-go]:active,.result:active{background:#11624
 #preview #share{padding:10px 4px;color:var(--green)}
 #preview .scroll p{font-size:16px;color:var(--gray);padding-bottom:12px}
 #preview .scroll{margin-top:5px}
-#intro svg{width:91%}
-#intro p{font-size:clamp(24px,7.35vw,37px)}
-@media(max-width:355px){#intro svg{width:82%}#intro p{font-size:7vw}#intro{padding-left:17px}}
-#phone,.slide{overflow:clip}
+@media(max-width:355px){#intro h1{font-size:14px}}
 #phone .hit:hover{background:transparent}
 #library #stats{font-size:clamp(14px,3.9vw,16px)}
 #start .textBtn{color:#126864;font-size:16px;padding:14px 0 4px;font-weight:565}
 @media(max-width:539px){
  #start{border-radius:0;min-height:100%;margin:0 auto}
- #intro{padding:calc(29px + var(--safe-t)) 22px 36px}
+ #intro{margin-top:var(--safe-t)}
  #start article{padding:26px 22px calc(22px + var(--safe-b))}
 }
-@media(max-height:650px){#intro p{margin-top:24px}}
+</style>
+<style id="cinema">
+:root{
+  --paper:#edf1eb;--ink:#152e35;--line:#cedbd6;--green:#116862;--red:#a4493c;
+  --top:clamp(42px,6.65dvh,68px);--foot:clamp(36px,5.2dvh,51px);
+  --band:clamp(42px,min(9.1dvh,19.5vw),96px);--bottom:calc(var(--foot) + var(--band));
+  --serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif;
+}
+body{background:radial-gradient(ellipse at 25% 20%,#dfe9df,transparent 66%),#bfd4d2}
+#phone{--ui:#19383b;--accent:#256c60;box-shadow:0 18px 72px #142e3320}
+#phone,.slide{overflow:clip}
+#phone .matte{position:absolute;inset:0;pointer-events:none;z-index:1;opacity:0}
+.matte::before,.matte::after{
+  content:"";position:absolute;left:0;right:0;
+  background:linear-gradient(currentColor,currentColor 77%,transparent)
+}
+.matte::before{top:0;height:calc(var(--safe-t) + var(--top) + 10px)}
+.matte::after{bottom:0;height:calc(var(--safe-b) + var(--bottom) + var(--curl,0px) + 18px);transform:rotate(180deg)}
+#phone .slide{isolation:isolate}
+#phone .stock{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#phone .reel{position:absolute;z-index:2;left:0;bottom:calc(var(--foot) + var(--safe-b));width:100%;height:49%;pointer-events:none}
+#phone .copy{font-size:calc(var(--size)*min(100cqw / 390,100cqh / 554))}
+#phone .display,#phone .canvas h1,#phone .canvas h2{
+  font-family:var(--serif);font-weight:800!important;letter-spacing:-.025em;color:#152f35!important
+}
+#phone .display mark,#phone h2 mark,#phone h1 mark{color:var(--pigment);background:transparent}
+#phone .photo.lower + .copy mark{color:#ffdaa2;background:none}
+#phone .display.big{font-family:"Baskerville","Georgia","Songti SC",var(--serif);font-variant-numeric:lining-nums}
+#phone .copy .line{font-kerning:normal}
+#phone .bar.hair{background:rgba(34,62,62,.16)!important}
+#phone .landscape{position:absolute;pointer-events:none}
+#phone .photo:not(.hero){box-shadow:0 3px 10px #1f2f3010}
+#phone .photo:not(.lower):not(.hero) img{filter:saturate(.91)}
+#phone .hud{padding:0 5.64%}
+#phone .hud nav{position:relative;display:flex;align-items:center;justify-content:flex-end;gap:0;margin-inline:-9px;height:100%}
+#phone .hud strong{position:absolute;left:50%;transform:translateX(-50%);font-size:clamp(13px,3.86vw,16px);font-weight:560;white-space:nowrap;letter-spacing:.015em;pointer-events:none}
+#phone .hud button{width:clamp(32px,10vw,44px);height:100%;min-height:0;padding:0}
+#phone #menu{margin-right:auto}
+#phone #sound[aria-pressed=true]{color:#ac5138}
+#sound[aria-pressed=true] .silent{display:none}
+#phone footer,#phone[data-final] footer{bottom:var(--safe-b);height:var(--foot);padding:0 3.8%;gap:0;justify-content:space-between}
+#phone footer button,#phone[data-final] #prev{width:46px;min-height:32px;opacity:.88}
+#phone[data-final] #prev{display:flex}
+#phone #prev[hidden]{display:flex!important;visibility:hidden}
+#phone footer .progress{width:46%;max-width:205px;gap:3px}
+#phone footer .progress i{height:2.5px}
+#phone[data-final] .progress{display:none}
+#phone[data-final] #save{width:calc(100% - 92px);min-height:32px;height:88%;max-height:44px;font-size:15.5px;border-radius:50px;margin-right:46px}
+#phone #track .slide:last-child .canvas{bottom:calc(var(--bottom) + var(--safe-b))}
+@media(max-height:625px){:root{--top:40px;--foot:34px;--band:7.8dvh}}
+@media(orientation:landscape) and (max-height:539px){
+  :root{--top:32px;--foot:30px;--band:8dvh}
+  #phone .hud strong{font-size:12px}
+  #phone .hud button{width:30px}
+}
 </style>
 </head>
 <body>
 <section id="setup" hidden>
  <div id="start">
   <header id="intro">
-    <svg viewBox="0 0 420 244" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
-      <defs><linearGradient id="ray" x1="1" x2="0" y1="0" y2=".8"><stop stop-color="#c6edff" stop-opacity=".42"/><stop offset="1" stop-color="#8eb4cd" stop-opacity="0"/></linearGradient></defs>
-      <path d="M440 13L440 52 150 255 20 255Z" fill="url(#ray)"/>
-      <g transform="translate(359 153) rotate(-21)" fill="#9dc9da" opacity=".84" fill-rule="evenodd">
-        <path d="M0-55A55 55 0 1 1 0 55A55 55 0 1 1 0-55 M0-48A48 48 0 1 1 0 48A48 48 0 1 1 0-48"/>
-        <path d="M0-44A44 44 0 1 1 0 44A44 44 0 1 1 0-44M0-37a11 11 0 1 1 0 22a11 11 0 1 1 0-22 M25-19a11 11 0 1 1 0 22a11 11 0 1 1 0-22 M15 10a11 11 0 1 1 0 22a11 11 0 1 1 0-22 M-15 10a11 11 0 1 1 0 22a11 11 0 1 1 0-22 M-25-19a11 11 0 1 1 0 22a11 11 0 1 1 0-22 M0-5a5 5 0 1 1 0 10a5 5 0 1 1 0-10"/>
-      </g>
-      <path d="M359 206Q320 205 292 223T214 255" fill="none" stroke="#9dc9da" stroke-width="6"/>
-    </svg>
+    <canvas id="leader" width="840" height="444" aria-hidden="true"></canvas>
     <h1>豆瓣 年度总结 skill</h1>
     <p>这一年，<br>你把五星给了谁？</p>
   </header>
@@ -251,6 +292,9 @@ button.group:active,#toc button[data-go]:active,.result:active{background:#11624
     <nav><button id="menu" aria-label="打开目录" aria-haspopup="dialog">
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4H16M2 9H16M2 14H16"/></svg>
       </button><strong>豆瓣 年度总结 skill</strong>
+      <button id="sound" type="button" aria-label="开启配乐" aria-pressed="false">
+        <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-2v11M9 9l11-2"/><ellipse cx="6.3" cy="17.7" rx="2.7" ry="2.1"/><ellipse cx="17.3" cy="15.7" rx="2.7" ry="2.1"/><path class="silent" d="M3 3l18 18"/></svg>
+      </button>
       <button id="open-library" aria-label="搜索观影记录" aria-haspopup="dialog"><svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.4" cy="8.4" r="6.15"/><path d="M13 13L18 18"/></svg></button></nav>
   </header>
   <footer><button id="prev" aria-label="上一页" hidden><svg width="24" height="20" viewBox="0 0 24 20"><path d="M5 13L12 6L19 13"/></svg></button>
@@ -297,6 +341,7 @@ button.group:active,#toc button[data-go]:active,.result:active{background:#11624
 <script id="payload" type="application/json">null</script>
 <script src="browser.js"></script>
 <script src="review.js"></script>
+<script src="film.js"></script>
 <script src="reader.js"></script>
 </body>
 </html>
