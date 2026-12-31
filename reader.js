@@ -257,6 +257,7 @@ function startReader() {
       const slide=add(track,'section','slide'+(card.dark?' dark':''));
       slide.style.background=card.bg;slide.setAttribute('aria-label',card.label);
       if(card.globe)slide.dataset.globe=card.globe;
+      if(card.portrait)slide.dataset.portrait=card.portrait;
       add($('.progress'),'i');
       const link=add($('.scroll',toc),'button','',card.label);link.dataset.go=i;
       const body=add(slide,'div','canvas');
@@ -480,7 +481,7 @@ function startReader() {
       }
       for(const [index,card] of cards.entries()){
         ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
-        film.plate(ctx,index,card.globe);
+        film.plate(ctx,index,card.globe,card.portrait);
         for(const source of card.nodes){
           const n={...source,y:source.y*.9,h:source.h===1?1:source.h*.9};
           if(n.k==='box'||n.k==='photo'||n.k==='coast'){

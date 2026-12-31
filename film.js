@@ -260,17 +260,17 @@ function createFilm(surface) {
     ctx.drawImage(globe(turn),-100,-100,200,200);
     ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,0,99.35,0,TAU);
     ctx.strokeStyle='#f5ffe392';ctx.stroke();ctx.restore();
-    // Fine grooves and two musical figures follow the same orbit.
+    // Keep the music clear of both turns.
     ctx.globalAlpha*=strength;
     for(let j=0;j<3;j++){
       ctx.beginPath();ctx.ellipse(0,0,123+12*j,109+6*j,-.42,3.3,5.73);
       ctx.lineWidth=.72;ctx.strokeStyle='#32777752';ctx.stroke();
     }
     const a=time*.83;
-    note(ctx,-129,-45+5*Math.sin(a),1.62,.23+.09*Math.cos(a),true,'#b9553d');
-    note(ctx,112,-74+4*Math.sin(a+1),1.16,.31,true,'#245868');
-    note(ctx,131,56+6*Math.cos(a),1.88,-.09+.13*Math.sin(a),false,'#b9553d');
-    note(ctx,-106,84+5*Math.cos(a+2),1.16,-.3,false,'#255361');
+    note(ctx,-129,-80+5*Math.sin(a),1.62,.23+.09*Math.cos(a),true,'#b9553d');
+    note(ctx,124,-44+4*Math.sin(a+1),1.16,.31,true,'#245868');
+    note(ctx,133,92+6*Math.cos(a),1.88,-.09+.13*Math.sin(a),false,'#b9553d');
+    note(ctx,-131,67+5*Math.cos(a+2),1.16,-.3,false,'#255361');
     ctx.restore();
   }
 
@@ -317,7 +317,7 @@ function createFilm(surface) {
     for(let i=1;i<points.length;i++){
       const [x,y,h,s]=points[i-1],[x1,y1,h1,s1]=points[i];
       const dx=x1-x,dy=y1-y,ds=s1-s;
-      if(Math.abs(dx)<.012||(!bleed&&((x< -2&&x1< -2)||(x>392&&x1>392))))continue;
+      if(Math.abs(dx)<1e-6||(!bleed&&((x< -2&&x1< -2)||(x>392&&x1>392))))continue;
       const a=((phase+s)%period+period)%period;
       const k=ds+Math.min(1,ds*.55/Math.abs(dx));
       ctx.save();
@@ -328,62 +328,202 @@ function createFilm(surface) {
       ctx.restore();
     }
   }
-  // Local coordinates run from x = 0 to 390 and end at y = 0 (foot of the page).
-  function paint(ctx,{position=0,orbit=0,elapsed=0,offset=0,band=75,space=258,side=1,leader=false}={}){
-    if(!atlas)frames();
-    const q=clamp(orbit),b=clamp(band,36,96);
-    const slide=position*2.21;
-    const r=Math.min(108,space*.385);
-    const rx=Math.min(151,r*1.52);
-    const fall=(1-q);
-    const cx=195+side*184*fall*fall;
-    const cy=-space*.5+fall*(space*.51-16);
-    const phase=position*173+offset;
+
+  // The same little cinema-goer lowers the camera and catches a star.
+  function figurine(c,cx,cy,r,time,pose){
+    const p=ease(pose),wave=Math.sin(time*1.85),ink='#19303c';
+    c.save();c.translate(cx,cy);c.scale(r/100,r/100);
+    c.lineCap='round';c.lineJoin='round';
+    function oval(x,y,w,h,color,a=0){
+      c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,a,0,TAU);c.fill();
+    }
+    function smooth(x,y,w,h,colors){
+      const g=c.createRadialGradient(x-w*.33,y-h*.56,1,x,y,Math.max(w,h)*1.1);
+      colors.forEach((col,i)=>g.addColorStop(i/(colors.length-1),col));return g;
+    }
+    function tile(x,y,w,h,b,color){
+      c.fillStyle=color;c.beginPath();
+      if(c.roundRect)c.roundRect(x,y,w,h,b);else c.rect(x,y,w,h);
+      c.fill();
+    }
+    function line(x,y,x1,y1,x2,y2,color,width){
+      c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x1,y1,x2,y2);
+      c.strokeStyle=color;c.lineWidth=width;c.stroke();
+    }
+    function glint(x,y,size){
+      const pts=Array.from({length:8},(_,j)=>{
+        const a=j*TAU/8,s=size*(j%2 ? .28 : 1);
+        return [x+s*.82*Math.cos(a),y+s*Math.sin(a)];
+      });
+      path(c,pts,'#fffce3');
+    }
+    function hand(x,y){
+      oval(x,y,10,10,smooth(x,y,10,10,skin));
+      oval(x-5,y-5,4,5,'#ffcf99',-.65);
+    }
+    const skin=['#ffedbf','#ffca94','#dc7850'];
+    const sea=['#83d6bd','#287b79','#14394a'];
+    const wool=['#ffa15d','#e6502e','#92263b'];
+    const hair=['#5d423b','#332835','#201d2a'];
+    const shade=c.createRadialGradient(0,0,1,0,0,91);
+    shade.addColorStop(0,'#1a354268');shade.addColorStop(1,'#37324100');
+    c.save();c.translate(0,100);c.scale(1,.122);fill(c,shade,-95,-95,190,190);c.restore();
+    for(const d of [-1,1]){
+      c.save();c.translate(d*15,45);c.scale(d,1);c.rotate(d===1?-.14+.08*wave-.17*p:-.54-.09*wave+.26*p);
+      tile(-11,12,24,32,7,'#cf5733');
+      tile(-14,-19,29,51,10,gradient(c,-19,30,['#273745','#47617a','#162532']));
+      tile(-15,23,31,9,3,'#334658');
+      tile(-14,40,39,9,4,ink);
+      tile(-14,34,38,12,6,gradient(c,34,46,['#fffad5','#d6ad82']));
+      line(1,35,2,37,3,38,'#986248',1.8);
+      line(6,35,7,37,8,38,'#986248',1.8);
+      c.restore();
+    }
+    c.translate(0,1.8*wave-4);
+    tile(-34,-4,68,62,23,smooth(0,26,35,40,sea));
+    tile(-34,47,68,11,5,'#245e64');
+    for(let i=-6;i<=6;i++)line(i*4.8,49,i*4.8,52,i*4.8,55,'#183e454f',1.3);
+    const x=mix(-8,-16,p),y=mix(-13,7,p);
+    const palm=mix(17,78,p),up=mix(-12,-3+wave*2,p);
+    line(-26,8,-42,16,x-24,y+4,'#235b62',21);
+    line(24,6,48,19,palm-4,up+3,'#1b4a55',22);
+    line(24,5,48,18,palm-4,up+1,'#398989',17);
+    line(-23,2,x-25,22,x-20,y,'#83312a',3);
+    line(22,2,x+17,24,x+21,y,'#83312a',3);
+    c.save();c.translate(-5*p,-38-3*p);c.rotate(-.072-.095*p);
+    oval(0,-4,49,48,smooth(0,-4,50,48,hair));
+    for(const d of [-1,1]){
+      oval(d*44,11,9,11,smooth(d*44,11,11,10,skin));
+      oval(d*45,12,4,5,'#e58c63');
+    }
+    oval(0,1,44,41,smooth(-2,0,46,44,skin));
+    for(const d of [-1,1]){
+      oval(d*28+4*p,20,9,5,'#f3856c80');
+      line(d*19-7+3*p,-4,d*18+3*p,-9,d*19+6+3*p,-5,'#4f342e',2.6);
+      const eye=d*18+7*p;
+      const blink=1-Math.pow(Math.max(0,Math.cos(time*2.08-2.3)),128);
+      const open=(d<0 ? .16+.84*p : 1)*blink;
+      if(open<.25)line(eye-5,10,eye,6,eye+5,10,'#39242a',3.1);
+      else{
+        oval(eye,9,5.5,7.4*open,'#33232b');
+        disc(c,eye-.8+p*2,9-3*open,1.75,'#fff4db');
+      }
+    }
+    line(2,26,8,31,15,24,'#8d3b37',2.1);
+    oval(5+p*4,17,3.4,2.3,'#e99368');
+    for(const [dx,dy,w,h,a] of [[-39,0,6,14,-.24],[40,-6,6,15,.2],[-27,-19,17,11,-.55],[-8,-23,14,13,-.7],[13,-23,19,11,-.52],[32,-16,11,11,.21]]){
+      oval(dx,dy,w,h,smooth(dx,dy,w,h,hair),a);
+    }
+    c.rotate(-.06);
+    c.save();c.beginPath();c.rect(-52,-72,104,45);c.clip();
+    oval(0,-29,48,37,smooth(0,-31,48,39,wool));
+    for(let i=-4;i<=4;i++)line(5*i,-61,11*i,-51,10*i,-31,'#98273344',1.6);
+    c.restore();
+    tile(-51,-40,102,22,10,gradient(c,-40,-18,['#ff9860','#e95933','#b33634']));
+    for(let i=-43;i<47;i+=4)line(i,-37,i-1,-28,i,-21,'#8a25304d',1.1);
+    tile(17,-38,16,17,3,'#fff4d2');
+    disc(c,25,-30,5,ink);disc(c,25,-30,2.8,'#ef8857');
+    c.restore();
+
+    c.save();c.translate(x,y);c.rotate(-.07-.17*p);c.scale(.81,.81);
+    tile(-31,-13,62,36,6,'#34252f62');
+    tile(-31,-16,62,36,6,gradient(c,-16,20,['#fffbd1','#d9c6ae','#84695d']));
+    tile(-31,-5,62,21,2,ink);tile(12,-13,12,7,1.4,'#3e5762');
+    tile(-21,-19,11,4,2,'#5a4e43');
+    disc(c,-17,-8,2.2,'#b93f2e');
+    disc(c,0,3,17,'#19303a');disc(c,0,3,15,'#b1a592');
+    disc(c,0,3,13.7,'#171b2c');disc(c,0,3,10,smooth(0,4,11,11,['#52a6ae','#29446f','#111b26']));
+    disc(c,0,3,6,'#171931');disc(c,-3,0,3,'#b8eced');
+    glint(5,7,(1-p)*(3+2*wave));c.restore();
+    hand(x-24,y+3);
+    hand(palm,up);
+    const flash=(1-p)*Math.pow(Math.max(0,Math.cos(time*2.1-.8)),18);
+    if(flash>.015){
+      glint(x-13,y-8,flash*17);
+      glint(x-55,y-29,flash*6);
+    }
+    const catchStar=ease((p-.6)/.4);
+    if(catchStar>0){
+      c.save();c.translate(palm+3,up-30-3*wave);c.rotate(-.16+.21*wave);c.scale(catchStar,catchStar);
+      const star=Array.from({length:10},(_,i)=>{
+        const a=i*TAU/10-Math.PI/2,v=i%2?9.8:18;
+        return [v*Math.cos(a),v*Math.sin(a)];
+      });
+      const gold=gradient(c,-16,19,['#fff4a3','#ffca4f','#f58921']);
+      for(const [shift,col] of [[3,'#c15f30'],[0,gold]]){
+        c.save();c.translate(0,shift);
+        path(c,star,col);path(c,star.concat([star[0],star[1]]),col,5);c.restore();
+      }
+      glint(-6,-6,6);glint(28,-16,7);glint(-8,-33,5);c.restore();
+    }
+    c.restore();
+  }
+
+  // Index the stock once, from the left edge to the right. At full extension
+  // the turn has a pitch, so its ends have different heights and never meet.
+  function course(q,b,r,cx,space,slide,portrait,leader){
+    const rx=Math.min(150,r*(portrait?1.35:1.53));
+    const rise=portrait ? .83 : .72;
+    const tilt=portrait ? .155 : .234;
+    const bend=portrait ? .11 : .095;
+    const south=portrait ? .17 : .04;
+    const endSlope=2*bend-rise/Math.PI-tilt*rx/r;
+    const flatHeight=clamp(b*.666,23,56);
     function flat(x){
       const w=x/390;
-      return -b*(.49+.093*Math.sin(w*5.85+slide)+.065*Math.cos(w*3.22-slide*.89));
+      return [x,-b*(.49+.093*Math.sin(w*5.85+slide)+.065*Math.cos(w*3.22-slide*.89)),
+              flatHeight*(1+.072*Math.cos(x/105+slide)),(x-195)*56/flatHeight];
     }
-    // Reflect the back half of the loop about the two bends. Both loose
-    // ends then meet behind the globe even when a swipe stops halfway.
-    const lift=4*q*fall;
-    const fold=ease((q-.24)/.48),round=ease(q/.45);
-    const gather=ease((q-.23)/.77);
-    const span=mix(139*Math.PI/2,rx,gather);
+    if(!q){
+      const knots=Array.from({length:81},(_,i)=>flat(i*5-5));
+      return {knots,first:0,last:knots.length-1};
+    }
     function knot(t){
-      const u=Math.abs(t)>Math.PI/2?Math.sign(t)*Math.PI-t:t;
-      const ti=Math.abs(u)*2/Math.PI;
-      const x0=195+u*139*(1+ti*ti*ti*(1-ti)*round);
-      const a=rx*Math.sin(t),z=Math.cos(t);
-      const h=clamp(b*.666,23,56)*(1+.072*Math.cos(x0/105+slide));
-      const width=(.327+.096*z)*r;
-      const x=mix(x0,cx+a,gather);
-      const visibleZ=z<0?mix(-z,z,fold):z;
-      return [x,mix(flat(x),cy-a*.223+r*.365*visibleZ,q)-.17*b*lift,
-              mix(h,width,q),t*mix(139*56/(.666*b),rx*1.22,q)];
+      const a=clamp(t,-Math.PI,Math.PI),e=t-a,z=Math.cos(a);
+      const turn=-rx*Math.sin(a);
+      const x=cx+rx*e+q*turn;
+      const [,y,height]=flat(x);
+      const lift=r*(south-rise*a/Math.PI+(portrait ? .185 : .064)*z+bend*Math.sin(2*a)
+                   +endSlope*Math.tanh(e*1.45)/1.45)-tilt*turn;
+      const width=r*(.325+.081*z+.097*Math.tanh(e*e))*(portrait ? .79 : 1);
+      const u=e*rx+cx-195;
+      const distance=mix(u*56/flatHeight,rx*(e+a)*1.35,q);
+      return [x,mix(y,-space*.5+lift,q),mix(height,width,q),distance];
     }
-    const samples=(from,to,n,fn)=>Array.from({length:n+1},(_,i)=>fn(mix(from,to,i/n)));
-    if(fold>0){
-      for(const dir of [-1,1]){
-        const back=knot(dir*Math.PI);
-        const tail=samples(0,1,leader?84:39,t=>{
-          if(leader&&dir<0){
-            const dy=r*(1.20*ease(t*1.94)+.14*Math.sin(t*8));
-            return [back[0]-580*t,back[1]+dy,back[2]*(1+1.1*t),back[3]-1044*t];
-          }
-          const dx=(t*t*.45+t*.55)*278;
-          const finish=back[1]+r*t*(.48-dir*(.7+t*.29)-.53*lift);
-          const y=fold===1?finish:mix(knot(dir*Math.asin(Math.min(dx/span,1)))[1],finish,fold);
-          return [back[0]+dir*dx,y,back[2]*(1+t*.73*fold),back[3]+dir*t*445];
-        });
-        strip(ctx,dir===1?tail:tail.reverse(),phase,leader);
-      }
-      for(const dir of [-1,1]){
-        const arc=samples(dir*TAU*.25,dir*TAU*.5,46,knot);
-        strip(ctx,dir===1?arc:arc.reverse(),phase);
-      }
+    const cut=Math.PI/2,knots=[];
+    const wing=leader?580:412;
+    function span(from,to,n){
+      for(let i=0;i<n;i++)knots.push(knot(mix(from,to,i/n)));
     }
-    if(q>.02)world(ctx,cx,cy,r*q,1.53+.092*elapsed-side*1.78*fall,elapsed,ease(q*2-1));
-    strip(ctx,samples(-TAU*.25,TAU*.25,102,knot),phase);
+    span(-Math.PI-wing/rx,-Math.PI,Math.ceil(wing/5));
+    span(-Math.PI,-cut,52);
+    const first=knots.length;
+    span(-cut,cut,112);
+    const last=knots.length;
+    span(cut,Math.PI,52);
+    span(Math.PI,Math.PI+412/rx,83);
+    knots.push(knot(Math.PI+412/rx));
+    return {knots,first,last};
+  }
+
+  // Local coordinates run from x = 0 to 390 and end at y = 0 (foot of the page).
+  function paint(ctx,{position=0,orbit=0,elapsed=0,offset=0,band=75,space=258,side=1,leader=false,portrait=false,pose=0}={}){
+    if(!atlas)frames();
+    const q=clamp(orbit),b=clamp(band,36,96);
+    const r=clamp(space*.381,1,108),fall=1-q;
+    const cx=195+side*184*fall*fall;
+    const cy=mix(-b*.5,-space*.5,q);
+    const phase=-(position*173+offset);
+    const {knots,first,last}=course(q,b,r,cx,space,position*2.21,portrait,leader);
+    // Split only for occlusion at the two tangent points. Both joins reuse
+    // the exact same knot, frame offset and perforation spacing.
+    strip(ctx,knots.slice(0,first+1),phase,leader);
+    strip(ctx,knots.slice(last),phase,leader);
+    if(q>.015){
+      if(portrait)figurine(ctx,cx,cy,r*q,elapsed,pose);
+      else world(ctx,cx,cy,r*q,1.53+.092*elapsed-side*1.78*fall,elapsed,ease(q*2-1));
+    }
+    strip(ctx,knots.slice(first,last+1),phase,leader);
   }
 
 
@@ -468,10 +608,13 @@ function createFilm(surface) {
   }
 
   // The same sheet margins in both PNG builders. UI controls stay off the print.
-  function plate(c,i,globeStart){
+  const portraitStart=500;
+  function plate(c,i,globeStart,portrait){
     paper(c,i,390,680,true);
     c.save();c.translate(0,678);
-    paint(c,{position:i,orbit:globeStart?1:0,space:678-(globeStart||0)*.9,band:64});
+    const top=portrait?portraitStart:globeStart;
+    paint(c,{position:i,orbit:top?1:0,space:678-(top||0)*.9,band:64,
+             portrait:!!portrait,pose:portrait==='star'?1:0});
     c.restore();
   }
 
@@ -487,6 +630,10 @@ function createFilm(surface) {
     const ctx=canvas.getContext('2d');
     const reduce=matchMedia('(prefers-reduced-motion: reduce)');
     const geo=slides.findIndex(s=>s.dataset.globe);
+    const camera=slides.findIndex(s=>s.dataset.portrait==='camera');
+    const star=slides.findIndex(s=>s.dataset.portrait==='star');
+    const finale=star<0?camera:star;
+    const globeStart=geo>=0?Number(slides[geo].dataset.globe):0;
     const play=score(phone.querySelector('#sound'));
     const paperNodes=slides.map((slide,i)=>{
       const bg=create(546,1064);
@@ -502,26 +649,23 @@ function createFilm(surface) {
       paper(p.getContext('2d'),i,p.width,p.height);
       done.add(i);
     }
-    let space=254,band=74,height=300,span=.25,curl=0;
+    let band=74,height=300,unit=1,bodyHeight=0,portrait=false;
+    const curl=()=>bodyHeight*(1-(portrait?portraitStart:globeStart)/680);
     let position=0,orbit=0,side=1,dest=0,landed=0,flight=null;
     let offset=0,lastTime=0;
     const edges=palette.map(([hex])=>hex.slice(1).match(/../g).map(n=>parseInt(n,16)));
-    let started=performance.now(),raf=0,prev=-1,hiddenAt=0,dirty=false;
+    let started=performance.now(),raf=0,prev=-1,hiddenAt=0;
     function size(){
       const w=phone.clientWidth,h=phone.clientHeight;
       if(!h||!w)return;
-      const unit=390/w,dpr=Math.min(2.5,window.devicePixelRatio||1);
+      unit=390/w;
+      const dpr=Math.min(2.5,window.devicePixelRatio||1);
       canvas.width=Math.round(w*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);
       height=canvas.clientHeight*unit;
       const body=slides[0].querySelector('.canvas'),foot=footer.offsetTop;
       const normalBottom=body.offsetTop+body.offsetHeight;
       band=(foot-normalBottom)*unit;
-      if(geo>=0){
-        const limit=Number(slides[geo].dataset.globe);
-        space=band+body.offsetHeight*(1-limit/680)*unit;
-        curl=(space-band)/unit;
-        span=clamp((space-band)/(h*unit),.1,.38);
-      }
+      bodyHeight=body.offsetHeight;
       ctx.setTransform(canvas.width/390,0,0,canvas.height/height,0,canvas.height);
       prev=-1;
     }
@@ -530,7 +674,9 @@ function createFilm(surface) {
       if(!reduce.matches)offset+=Math.max(0,secs-lastTime)*(9+12*orbit);
       lastTime=secs;
       ctx.clearRect(0,-height,390,height);
-      paint(ctx,{position,orbit,side,elapsed:secs,offset:reduce.matches?0:offset,band,space});
+      const pose=star<0?0:clamp(position-star+1);
+      paint(ctx,{position,orbit,side,elapsed:secs,offset:reduce.matches?0:offset,
+                 band,space:band+curl()*unit,portrait,pose});
       prev=t;
     }
     function transport(){
@@ -550,7 +696,7 @@ function createFilm(surface) {
         const next=edges[clamp(left+1,0,maxSlide)%edges.length];
         const rgb=start.map((n,i)=>Math.round(mix(n,next[i],fraction)));
         matte.style.color='rgb('+rgb.join(',')+')';
-        matte.style.setProperty('--curl',Math.round(curl*orbit)+'px');
+        matte.style.setProperty('--curl',Math.round(curl()*orbit)+'px');
       }
       develop(Math.floor(position));develop(Math.ceil(position));
     }
@@ -571,11 +717,9 @@ function createFilm(surface) {
           }
         }
         transport();
-        draw(t);dirty=false;
-      }else if(dirty){
-        draw(t);dirty=false;
+        draw(t);
       }else if(!reduce.matches&&!phone.ownerDocument.querySelector('dialog[open]')&&t-prev>=(orbit?32:40))draw(t);
-      if(flight||dirty||!reduce.matches)wake();
+      if(flight||!reduce.matches)wake();
     }
     function wake(){
       if(!raf&&!document.hidden&&!reduce.matches)raf=requestAnimationFrame(frame);
@@ -585,17 +729,22 @@ function createFilm(surface) {
       const now=performance.now();
       dest=to;
       const whole=Number.isInteger(to);
-      const distance=geo<0?20:Math.abs(to-geo);
-      const end=ease(1-distance/(to>geo ? .49 : span));
-      const enter=geo>=0&&to===geo&&landed!==geo;
+      // Both portrait pages share one orbit. Only the hands, camera and star
+      // change with the fractional page position, including a cancelled swipe.
+      const target=camera<0?-1:clamp(to,camera,finale===slides.length-1?Infinity:finale);
+      const distance=geo<0?Infinity:Math.abs(to-geo);
+      const person=target>=0&&Math.abs(to-target)<distance;
+      if(person!==portrait&&orbit&&!smooth)orbit=0;
+      portrait=person;
+      const center=portrait?target:geo;
+      const span=clamp(curl()/phone.clientHeight,.1,.38);
+      const end=center<0?0:ease(1-Math.abs(to-center)/(to>center ? .49 : span));
+      const enter=whole&&end===1&&landed!==to;
       if(whole)landed=to;
-      if(enter)play();
-      if(geo>=0&&to!==geo)side=to>geo?-1:1;
+      if(enter&&!portrait)play();
+      if(center>=0&&to!==center)side=to>center?-1:1;
       if(reduce.matches||(!smooth&&!enter)){
-        flight=null;position=to;orbit=end;transport();
-        if(reduce.matches||prev<0||now-prev>=14){draw(now);dirty=false}
-        else dirty=true;
-        wake();return;
+        flight=null;position=to;orbit=end;transport();draw(now);wake();return;
       }
       if(!smooth&&whole)position=to;
       const dist=Math.abs(position-to);
@@ -625,7 +774,7 @@ function createFilm(surface) {
     window.addEventListener('resize',reset);
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){
-        hiddenAt=performance.now();dirty=false;cancelAnimationFrame(raf);raf=0;
+        hiddenAt=performance.now();cancelAnimationFrame(raf);raf=0;
       }else{
         if(hiddenAt)started+=performance.now()-hiddenAt;
         hiddenAt=0;prev=-1;wake();
