@@ -113,7 +113,7 @@ function prepareReview(input) {
   };
   const dateTitle=rows.at(-1).watch===rows[0].watch?String(rows[0].watch):rows.at(-1).watch+' — '+rows[0].watch;
   const C={white:'#f8fafc',ink:'#152f35',copy:'#304348',secondary:'#455e64',blue:'#195e68',high:'#09665b',low:'#a33e3c',
-           grey:'#2849492b',mist:'#b5d7ee',base:'#e4ece8',dark:'#0b1b2a',black:'#101d29',red:'#c95e48',bar:'#32817a'};
+           grey:'#2849492b',mist:'#b5d7ee',base:'#ffffff',dark:'#0b1b2a',black:'#101d29',red:'#c95e48',bar:'#32817a'};
   const width=s=>Array.from(s).reduce((sum,c)=>sum+(/[ \t]/.test(c)?.32:/[a-zA-Z0-9,.'":()%-]/.test(c)?.59:1),0);
   function cut(value,w){
     if(width(value)<=w)return value;
