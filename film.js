@@ -343,16 +343,26 @@ function createFilm(surface) {
       const w=x/390;
       return -b*(.49+.093*Math.sin(w*5.85+slide)+.065*Math.cos(w*3.22-slide*.89));
     }
+    // Reflect the back half of the loop about the two bends. Both loose
+    // ends then meet behind the globe even when a swipe stops halfway.
+    const lift=4*q*fall;
+    const fold=ease((q-.24)/.48),round=ease(q/.45);
+    const gather=ease((q-.23)/.77);
+    const span=mix(139*Math.PI/2,rx,gather);
     function knot(t){
-      const x0=195+t*139;
+      const u=Math.abs(t)>Math.PI/2?Math.sign(t)*Math.PI-t:t;
+      const ti=Math.abs(u)*2/Math.PI;
+      const x0=195+u*139*(1+ti*ti*ti*(1-ti)*round);
       const a=rx*Math.sin(t),z=Math.cos(t);
       const h=clamp(b*.666,23,56)*(1+.072*Math.cos(x0/105+slide));
       const width=(.327+.096*z)*r;
-      return [mix(x0,cx+a,q),mix(flat(x0),cy-a*.223+r*.365*z,q),
+      const x=mix(x0,cx+a,gather);
+      const visibleZ=z<0?mix(-z,z,fold):z;
+      return [x,mix(flat(x),cy-a*.223+r*.365*visibleZ,q)-.17*b*lift,
               mix(h,width,q),t*mix(139*56/(.666*b),rx*1.22,q)];
     }
     const samples=(from,to,n,fn)=>Array.from({length:n+1},(_,i)=>fn(mix(from,to,i/n)));
-    if(q>.02){
+    if(fold>0){
       for(const dir of [-1,1]){
         const back=knot(dir*Math.PI);
         const tail=samples(0,1,leader?84:39,t=>{
@@ -361,7 +371,9 @@ function createFilm(surface) {
             return [back[0]-580*t,back[1]+dy,back[2]*(1+1.1*t),back[3]-1044*t];
           }
           const dx=(t*t*.45+t*.55)*278;
-          return [back[0]+dir*dx,back[1]-dir*r*t*(.7+t*.29)+r*.48*t,back[2]*(1+t*.73),back[3]+dir*t*445];
+          const finish=back[1]+r*t*(.48-dir*(.7+t*.29)-.53*lift);
+          const y=fold===1?finish:mix(knot(dir*Math.asin(Math.min(dx/span,1)))[1],finish,fold);
+          return [back[0]+dir*dx,y,back[2]*(1+t*.73*fold),back[3]+dir*t*445];
         });
         strip(ctx,dir===1?tail:tail.reverse(),phase,leader);
       }
@@ -369,8 +381,8 @@ function createFilm(surface) {
         const arc=samples(dir*TAU*.25,dir*TAU*.5,46,knot);
         strip(ctx,dir===1?arc:arc.reverse(),phase);
       }
-      world(ctx,cx,cy,r*q,1.53+.092*elapsed-side*1.78*fall,elapsed,ease(q*2-1));
     }
+    if(q>.02)world(ctx,cx,cy,r*q,1.53+.092*elapsed-side*1.78*fall,elapsed,ease(q*2-1));
     strip(ctx,samples(-TAU*.25,TAU*.25,102,knot),phase);
   }
 
@@ -606,7 +618,11 @@ function createFilm(surface) {
     function prepare(i){
       if(i>=slides.length)return;
       const later=window.requestIdleCallback||((f)=>setTimeout(f,95));
-      later(()=>{develop(i);prepare(i+1)});
+      later(()=>{
+        develop(i);
+        if(i===geo&&!globe&&!document.hidden)globe=projector();
+        prepare(i+1);
+      });
     }
     prepare(2);
     return {seek};

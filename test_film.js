@@ -3,10 +3,11 @@
 const assert=require('node:assert/strict');
 const createFilm=require('./film.js');
 const noop=()=>{},gradient=()=>({addColorStop:noop});
-const calls=[];
+const calls=[],segments=[];
 function surface(width,height){
   const ctx=new Proxy({
     globalAlpha:1,
+    transform:(dx,dy,a,b,x,y)=>segments.push({dx,x,y}),
     createRadialGradient:gradient,createLinearGradient:gradient,
     createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}),
     drawImage:(image,...args)=>{assert(args.every(Number.isFinite));calls.push([image,...args])}
@@ -28,7 +29,16 @@ const wrapped=sample(5,1),planet=wrapped.findIndex(c=>c[0]!==atlas);
 assert(planet>0&&planet<wrapped.length-1);
 assert.equal(wrapped.filter(c=>c[0]!==atlas).length,1);
 assert(sample(6,0).every(c=>c[0]===atlas));
-for(const q of [.1,.3,.5,.7,.9])assert(sample(4+q,q).some(c=>c[0]===atlas));
+// The two tails form a continuous line across the page, even mid-drag.
+for(const side of [1,-1])for(let i=0;i<=32;i++){
+  const q=i/32;
+  calls.length=segments.length=0;
+  film.paint(ctx,{position:5-side*(1-q),orbit:q,side});
+  const turn=segments.findIndex(s=>s.dx<0);
+  const tail=turn<0?segments:segments.slice(0,turn);
+  assert(tail[0].x<=1&&tail.at(-1).x>=378);
+  for(let j=1;j<tail.length;j++)assert(Math.abs(tail[j].x-tail[j-1].x)<13);
+}
 
 // Feed the real playhead a deterministic clock, including a cancelled swipe.
 let now=0,raf,opened=0,notes=0;
