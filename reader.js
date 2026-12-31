@@ -218,12 +218,13 @@ function startReader() {
       '"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif':
       '-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif');
     const layout=n=>{
-      let size=n.size,lines=[];
+      let size=n.size,lines=[],gaps=[],extra=0;
       const single=s=>probe.measureText(s).width;
       for(let trial=0;trial<55;trial++){
         probe.font=font(n,size);
-        lines=[];
+        lines=[];gaps=[];extra=0;
         for(const para of n.s.split('\n')){
+          if(!para.trim()){if(lines.length)extra+=.52;continue}
           let buf='';
           // Avoid breaking years, percentages and short English words across lines.
           const chunks=para.match(/\d+(?:[,.]\d+)*(?:[%％])?|[a-zA-Z]+|./gu)||[];
@@ -234,22 +235,22 @@ function startReader() {
                 const parts=buf.trimEnd().match(/\d+(?:[,.]\d+)*(?:[%％])?|[a-zA-Z]+|./gu);
                 if(!parts||parts.length<2){buf+=chr;continue}
                 buf=parts.pop();
-                lines.push(parts.join('').trimEnd());
+                lines.push(parts.join('').trimEnd());gaps.push(extra);
               }else if(/[“《（【]$/u.test(buf)){
-                lines.push(buf.slice(0,-1).trimEnd());buf=buf.slice(-1);
-              }else{lines.push(buf.trimEnd());buf=''}
+                lines.push(buf.slice(0,-1).trimEnd());gaps.push(extra);buf=buf.slice(-1);
+              }else{lines.push(buf.trimEnd());gaps.push(extra);buf=''}
             }
             if(chr!==' '||buf)buf+=chr;
           }
-          if(buf)lines.push(buf);
+          if(buf){lines.push(buf);gaps.push(extra)}
         }
         const orphan=lines.length>1&&n.lines>1&&n.w>205&&n.size<25&&single(lines.at(-1))<size*2.2;
-        if(lines.length<=n.lines&&lines.every(s=>single(s)<=n.w+.3)&&(!orphan||trial>=2))break;
+        if(lines.length+extra<=n.lines&&lines.every(s=>single(s)<=n.w+.3)&&(!orphan||trial>=2))break;
         size*=.976;
       }
-      if(lines.length>n.lines)throw Error('正文过长，请缩短自定义段落。');
+      if(lines.length+extra>n.lines)throw Error('正文过长，请缩短自定义段落。');
       // Line spacing is fixed in design units, shared with the PNG exporter.
-      n.parts=lines.map((s,i)=>({s,y:n.y+i*size*n.lead}));
+      n.parts=lines.map((s,i)=>({s,y:n.y+(i+gaps[i])*size*n.lead}));
       n.fontSize=size;
     };
     const imageData=id=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(art[id]?.data||'')?art[id].data:'';

@@ -574,7 +574,7 @@ function prepareReview(input) {
     const chunk=points.slice(i,i+3),label=i?'对你的猜测':'我眼里的你';
     const p=deck.page(label);
     p.heading(label,19,33);
-    p.portrait(i?'summit':'terrace');
+    p.portrait(i?'star':'camera');
     const related=unique(chunk.flatMap(note=>note.ids.map(id=>book.get(id))));
     const have=related.filter(hasPic);
     const art=choosePic(have)||have[0];
@@ -587,8 +587,64 @@ function prepareReview(input) {
     const top=chunk.length===3?100:chunk.length===2?126:168;
     chunk.forEach((note,j)=>p.point(top+j*step,note.title,note.body,note.ids));
   }
+  function defaultLetter(){
+    const paras=[];
+    if(rows.length>=2&&old.date!==recent.date){
+      paras.push('从 '+old.date+' 的'+short(old,8)+'到 '+recent.date+' 的'+short(recent,8)+'，你在豆瓣留下了 '+num(rows.length)+' 次标记'+(all.comments?'、'+num(all.comments)+' 条短评。':'。'));
+    }else{
+      paras.push(recent.date+'，你在豆瓣记下了'+short(recent,10)+'。很多长长的片单，都是从这样安静的一笔开始的。');
+    }
+    if(rated){
+      const tail=all.low?'，也诚实地留过 '+num(all.low)+' 次一两星。':'，几乎把耐心都留给了值得的作品。';
+      if(thisYear.n){
+        paras.push(year+' 年你看了 '+num(thisYear.n)+' 部'+(pref?'，偏爱落在'+clean(pref.g.label,8):'')+'。全部打过分的作品均分 '+avg(all)+' 星，你点亮过 '+num(all.stars[5])+' 次五星'+tail);
+      }else{
+        paras.push('在打过分的 '+num(rated)+' 部作品里，你的均分停在 '+avg(all)+' 星，点亮过 '+num(all.stars[5])+' 次五星'+tail);
+      }
+    }else{
+      paras.push('你没有用星级给作品排座次，只是把看过的日子'+(all.comments?'和当时的感受':'')+'安静留在条目旁边。');
+    }
+    if(say.length){
+      paras.push(again.length?'你会在重看旧片时留意自己的变化。愿新的一年，银幕亮起时，仍有让你想在散场后多写几句的瞬间。':'那些散场后随手写下的短句，替你存住了当时的心情。愿新的一年，灯暗下去时，仍有让你舍不得快进的故事。');
+    }else{
+      paras.push('愿新的一年，银幕亮起时，仍有让你愿意停下来记上一笔的好故事。');
+    }
+    return {title:'给你的一封信',salutation:clean(name,12)+'：',paras,sign:'陪你翻完这本片单的人'};
+  }
+  function parseLetter(raw){
+    if(raw===undefined||raw===null)return defaultLetter();
+    let title='给你的一封信',salutation=clean(name,12)+'：',sign='陪你翻完这本片单的人',body=raw;
+    if(typeof raw==='object'&&!Array.isArray(raw)){
+      const extra=Object.keys(raw).filter(k=>!['title','salutation','body','sign'].includes(k));
+      ensure(!extra.length,'信件仅支持 title、salutation、body 和 sign 字段。');
+      if('title' in raw){title=text(raw.title);ensure(title&&width(title)<=14,'信件标题控制在 14 字内。')}
+      if('salutation' in raw){salutation=text(raw.salutation);ensure(salutation&&width(salutation)<=20,'信件称呼控制在 20 字内。')}
+      if('sign' in raw){sign=text(raw.sign);ensure(sign&&width(sign)<=22,'信件落款控制在 22 字内。')}
+      body=raw.body;
+    }
+    let paras;
+    if(typeof body==='string')paras=body.split(/\r?\n/).map(text).filter(Boolean);
+    else if(Array.isArray(body)&&body.every(x=>typeof x==='string'))paras=body.map(text).filter(Boolean);
+    else ensure(false,'信件正文须为字符串或段落数组。');
+    const totalW=paras.reduce((s,p)=>s+width(p),0);
+    ensure(paras.length>=1&&paras.length<=3&&paras.every(p=>width(p)<=120)&&totalW<=210,
+           '信件请控制在 1–3 段、单段 120 字内、总计 210 字以内，保持一页简洁留白。');
+    return {title,salutation,paras,sign};
+  }
+  const letter=parseLetter(narrative.letter);
+  {
+    const p=deck.page('给你的一封信');
+    p.heading(letter.title,20,31);
+    p.t(22,82,letter.salutation,18.2,620,C.ink,346);
+    p.divider(114);
+    const totalW=letter.paras.reduce((s,x)=>s+width(x),0);
+    p.t(22,136,letter.paras.join('\n\n'),totalW>178?16.8:17.5,440,C.copy,346,'left',14,1.56);
+    p.t(22,574,letter.sign,16.2,560,C.blue,346,'right');
+    const stamp=year+' · 读自 '+num(rows.length)+' 部标记'+(all.comments?'与 '+num(all.comments)+' 条短评':'');
+    p.t(22,604,stamp,14.6,470,C.secondary,346,'right');
+  }
   const publicFacts=g=>({label:g.label,count:g.n,rated:g.rated,stars:g.stars,mean:g.mean,high:g.high,low:g.low});
-  return {cards,rows,book,groups,dimensions,all,thisYear,coverage,art,year,name,points,
+  return {cards,rows,book,groups,dimensions,all,thisYear,coverage,art,year,name,points,letter,
           evidence:(ids,label)=>measure(ids.map(id=>book.get(id)),label),
           summary:{coverage,year,overall:publicFacts(all),annual:publicFacts(thisYear),
             preference:pref?{year:publicFacts(pref.g),previous:publicFacts(pref.prev)}:null}};

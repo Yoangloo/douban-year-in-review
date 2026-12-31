@@ -396,8 +396,13 @@ class Edit(Local):
     def test_real_quotes_only(self):
         rows=[row(1),row(2)]
         data={'pair':[dict(id='910001',quote='雨停了'),dict(id='910002',quote='又是一条街')],
-              'points':[dict(ids=['910001'],title='街角',body='你说“雨停了”。')]}
+              'points':[dict(ids=['910001'],title='街角',body='你说“雨停了”。')],
+              'letter':'第一段，你总在雨停后多留一会儿。\n\n第二段，愿明年还有好电影。'}
         self.assertEqual(check_notes(data,rows),data)
+        self.assertEqual(check_notes({'letter':{'salutation':'小禾：','body':['一段话。'],'sign':'读片单的人'}},rows)['letter']['sign'],'读片单的人')
+        for bad_letter in ('',[],['a','b','c','d'],'长'*121,['甲'*80,'乙'*80,'丙'*60],{'body':'好','extra':1},{'salutation':'','body':'好'}):
+            with self.subTest(bad_letter=bad_letter),self.assertRaises(ReviewError):
+                check_notes({'letter':bad_letter},rows)
         data['pair'][0]['quote']='没有写过的话'
         with self.assertRaises(ReviewError):
             check_notes(data,rows)
@@ -475,7 +480,7 @@ class Rendering(Local):
           const {cards}=review({...data,notes:{points}});
           const pages=cards.filter(c=>c.portrait);
           assert.deepStrictEqual(pages.map(c=>[c.label,c.portrait]),
-            [['我眼里的你','terrace'],['对你的猜测','summit']].slice(0,Math.ceil(k/3)));
+            [['我眼里的你','camera'],['对你的猜测','star']].slice(0,Math.ceil(k/3)));
           assert.deepStrictEqual(pages.flatMap(c=>c.nodes.filter(n=>n.k==='evidence').map(n=>n.ids)),
             points.map(p=>p.ids));
           for(const {nodes} of pages)for(const n of nodes){
@@ -568,11 +573,14 @@ class Rendering(Local):
 
     def test_full_book_no_false_placeholders(self):
         s=analysis(example(2025))
-        self.assertEqual(len(s['pages']),13)
+        self.assertEqual(len(s['pages']),14)
+        self.assertEqual(s['pages'][-1],'给你的一封信')
         self.assertEqual(s['annual']['count'],32)
         self.assertEqual(s['referenced'],[])
         self.assertEqual(len(s['examples']),6)
         self.assertTrue(all(p['ids'] for p in s['examples']))
+        custom=analysis({**example(2025),'notes':{'letter':{'salutation':'老友：','body':['第一段写你的四星与短评。','第二段祝明年好戏不断。'],'sign':'陪你看片的人'}}})
+        self.assertEqual(custom['pages'][-1],'给你的一封信')
 
     def test_repeated_comments_and_small_changes(self):
         rows=[row(i,4 if i<24 else 3,2025 if i<12 else 2024) for i in range(25)]

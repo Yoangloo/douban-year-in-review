@@ -65,7 +65,7 @@ def note_width(s):
 
 def check_notes(candidate,rows):
     book={r['subject_id']:r for r in rows}
-    allowed={'cover','preference','pair','pairTitle','points'}
+    allowed={'cover','preference','pair','pairTitle','points','letter'}
     if not isinstance(candidate,dict) or set(candidate)-allowed:
         raise ReviewError('请按 SKILL.md 的格式填写编辑文件。')
     def check_quotes(value,ids):
@@ -106,6 +106,27 @@ def check_notes(candidate,rows):
             if not title or not body or note_width(title)>18 or note_width(body)>58:
                 raise ReviewError('洞察标题控制在 18 字以内，正文控制在 58 字以内。')
             check_quotes(title+' '+body,ids)
+    if 'letter' in candidate:
+        raw=candidate['letter']
+        if isinstance(raw,dict):
+            if set(raw)-{'title','salutation','body','sign'}:
+                raise ReviewError('信件仅支持 title、salutation、body 和 sign 字段。')
+            for k,lim in (('title',14),('salutation',20),('sign',22)):
+                if k in raw:
+                    val=plain(raw.get(k)) if isinstance(raw.get(k),str) else ''
+                    if not val or note_width(val)>lim:
+                        raise ReviewError(f'信件 {k} 须为非空文字且控制在 {lim} 字内。')
+            body=raw.get('body')
+        else:
+            body=raw
+        if isinstance(body,str):
+            paras=[plain(x) for x in body.splitlines() if plain(x)]
+        elif isinstance(body,list) and all(isinstance(x,str) for x in body):
+            paras=[plain(x) for x in body if plain(x)]
+        else:
+            raise ReviewError('信件正文须为字符串或段落数组。')
+        if not 1<=len(paras)<=3 or any(note_width(p)>120 for p in paras) or sum(note_width(p) for p in paras)>210:
+            raise ReviewError('信件请控制在 1–3 段、单段 120 字内、总计 210 字以内，保持一页简洁留白。')
     return candidate
 
 
