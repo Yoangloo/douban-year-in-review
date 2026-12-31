@@ -192,8 +192,8 @@ function startReader() {
   }else mount(prepareReview(value));
 
   function mount(report) {
-    const {book,groups,all,cards,dimensions,coverage,art}=report;
-    const phone=$('#phone'),track=$('#track'),toc=$('#toc'),library=$('#library'),picture=$('#picture');
+    const {cards,art}=report;
+    const phone=$('#phone'),track=$('#track'),toc=$('#toc'),preview=$('#preview');
     const back=$('#prev'),next=$('#next'),save=$('#save');
     const modal=()=>Boolean($('dialog[open]'));
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -253,28 +253,10 @@ function startReader() {
       n.fontSize=size;
     };
     const imageData=id=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(art[id]?.data||'')?art[id].data:'';
-    const openFilm=id=>{
-      const r=book.get(id),image=$('#full-image');
-      $('#movie-title').textContent=r.title+(r.y?'（'+r.y+'）':'');
-      $('#date-stars').textContent=r.date+' 标记　'+(r.star?r.star+' 星':'未评分');
-      $('#review').textContent=r.comment;$('#review').hidden=!r.comment;
-      $('#on-douban').href='https://movie.douban.com/subject/'+id+'/';
-      const source=$('#source');source.hidden=true;
-      try{
-        const u=new URL(art[id]?.source);
-        if(u.protocol==='https:'&&!u.username&&!u.password&&imageData(id)){
-          source.href=u.href;source.hidden=false;
-        }
-      }catch{}
-      image.hidden=!imageData(id);
-      if(!image.hidden){image.alt=r.title;image.src=art[id].data}else image.removeAttribute('src');
-      picture.showModal();$('.scroll',picture).scrollTop=0;
-    };
     cards.forEach((card,i)=>{
       const slide=add(track,'section','slide'+(card.dark?' dark':''));
       slide.style.background=card.bg;slide.setAttribute('aria-label',card.label);
       if(card.globe)slide.dataset.globe=card.globe;
-      if(card.portrait)slide.dataset.portrait=card.portrait;
       add($('.progress'),'i');
       const link=add($('.scroll',toc),'button','',card.label);link.dataset.go=i;
       const body=add(slide,'div','canvas');
@@ -300,35 +282,22 @@ function startReader() {
           const el=add(body,'div',n.h===1?'bar hair':'bar');position(el,n);el.style.background=n.fill;
         }else if(n.k==='photo'){
           const hero=n.fade==='hero';
-          const b=add(body,'button','photo'+(hero?' hero cover':n.fade?' lower':''));
-          if(hero)slide.insertBefore(b,body);else position(b,n);
-          b.setAttribute('aria-label','查看《'+book.get(n.id).title+'》');
-          const img=add(b,'img');img.alt='';img.src=art[n.id].data;
+          const frame=add(body,'div','photo'+(hero?' hero cover':n.fade?' lower':''));
+          if(hero)slide.insertBefore(frame,body);else position(frame,n);
+          frame.setAttribute('aria-hidden','true');
+          const img=add(frame,'img');img.alt='';img.src=art[n.id].data;
           img.style.objectPosition=n.focus.map(x=>x*100+'%').join(' ');
-          img.draggable=false;b.onclick=()=>openFilm(n.id);
-        }else if(n.k==='evidence'){
-          const b=add(body,'button','hit');position(b,n);
-          b.setAttribute('aria-label','查看相关记录，'+n.label);
-          b.onclick=()=>n.ids.length===1?openFilm(n.ids[0]):openGroup(report.evidence(n.ids,'相关记录'));
-        }else if(n.k==='hit'||n.k==='detail'){
-          const b=add(body,'button','hit');
-          position(b,n);
-          const band={all:'',high:'高分',low:'低分'}[n.band]??(n.band+' 星');
-          const title=n.k==='detail'?'《'+book.get(n.id).title+'》':dimensions[n.dim]+' '+n.label+' '+band;
-          b.setAttribute('aria-label','查看'+title);
-          b.onclick=()=>n.k==='detail'?openFilm(n.id):openGroup(groups[n.dim].get(n.label),n.band);
+          img.draggable=false;
         }
       }
     });
-    const slides=$$('.slide'),progress=$$('.progress i');
+    const slides=$$('.slide'),progress=$$('.progress i'),maxSlide=Math.max(0,slides.length-1);
+    const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
     const reel=film.mount(phone,track,slides);
-    let current=0, locked=false, releaseTimer, suppress=0, drag=null;
+    let current=0, drag=null;
 
-    function move(px=0,smooth=false) {
-      reel.seek(current-px/track.clientHeight,smooth,unlock);
-    }
     function render() {
-      const last=current===slides.length-1;
+      const last=current===maxSlide;
       slides.forEach((slide,i)=>{
         slide.inert=i!==current;
         slide.setAttribute('aria-hidden',String(i!==current));
@@ -344,19 +313,16 @@ function startReader() {
       next.hidden=last;
       save.hidden=!last;
     }
-    function unlock() {locked=false;clearTimeout(releaseTimer)}
-    function go(to,jump=false) {
-      if((locked&&!jump)||modal()) return;
-      const target=Math.max(0,Math.min(to,slides.length-1));
-      const animate=!reduced.matches&&!jump&&Math.abs(current-target)<=1;
+    function go(to,jump=false,velocity=0) {
+      if(modal()) return;
+      const target=clamp(to,0,maxSlide);
+      const animate=!reduced.matches&&!jump&&Math.abs(reel.position()-target)<=1.35;
       if(target!==current){
         if(track.contains(document.activeElement)) document.activeElement.blur();
         current=target;
         render();
       }
-      move(0,animate);
-      unlock();
-      if(animate){locked=true;releaseTimer=setTimeout(unlock,900)}
+      reel.seek(target,animate,undefined,velocity);
     }
     render();
     next.onclick=()=>go(current+1);
@@ -371,59 +337,114 @@ function startReader() {
       if(e.key===' '&&e.target.closest('a,button')) return;
       const dirs={ArrowUp:-1,ArrowLeft:-1,PageUp:-1,ArrowDown:1,ArrowRight:1,PageDown:1,' ':1};
       if(e.key in dirs){e.preventDefault();if(!e.repeat)go(current+dirs[e.key])}
-      if(['Home','End'].includes(e.key)){e.preventDefault();go(e.key==='Home'?0:slides.length-1,true)}
+      if(['Home','End'].includes(e.key)){e.preventDefault();go(e.key==='Home'?0:maxSlide,true)}
     });
 
-    // Keep a trackpad's momentum in the same gesture, including its long tail.
-    let lastWheel=0, total=0, held=false, direction=0;
+    // Coalesce trackpad inertia into one turn while letting a fresh flick flip immediately.
+    let lastWheel=0, prevWheel=0, total=0, held=false, direction=0, wheelLatch=0;
     window.addEventListener('wheel',e=>{
       if(e.ctrlKey||modal()||!e.deltaY||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
       e.preventDefault();
-      const now=performance.now(), sign=Math.sign(e.deltaY);
-      if(now-lastWheel>165||direction!==sign){total=0;held=false}
+      const now=performance.now(), sign=Math.sign(e.deltaY), step=Math.abs(e.deltaY)*(e.deltaMode?32:1);
+      if(now-lastWheel>140||direction!==sign){total=0;held=false}
+      else if(held&&now>wheelLatch&&step>42&&step>prevWheel*1.7){total=0;held=false}
+      prevWheel=step;
       lastWheel=now;
       direction=sign;
-      if(held||locked||drag)return;
-      total+=Math.abs(e.deltaY)*(e.deltaMode?32:1);
-      if(total>23){held=true;go(current+sign)}
+      if(held||drag)return;
+      total+=step;
+      if(total>20){held=true;wheelLatch=now+260;go(current+sign)}
     },{passive:false});
 
     track.addEventListener('pointerdown',e=>{
-      if(!e.isPrimary||e.button!==0||locked||modal())return;
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,moved:false};
-      suppress=0;
+      if(!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0)||modal())return;
+      const pos=reel.position(), anchor=clamp(Math.round(pos),0,maxSlide);
+      if(Math.abs(pos-current)>.002)reel.seek(pos,false);
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,pos,anchor,minPos:pos,maxPos:pos,
+            dir:0,moved:false,samples:[{y:e.clientY,t:e.timeStamp}]};
     });
     window.addEventListener('pointermove',e=>{
       if(!drag||e.pointerId!==drag.id)return;
       const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
-      if(!drag.moved){
-        if(Math.max(Math.abs(dx),Math.abs(dy))<7)return;
-        if(Math.abs(dx)>Math.abs(dy)*1.25){drag=null;return}
-        drag.moved=true;
-        track.setPointerCapture(e.pointerId);
+      const prev=drag.samples.at(-1), seg=e.clientY-prev.y;
+      if(Math.abs(seg)>=1.5){
+        const stepDir=Math.sign(seg);
+        if(drag.dir&&stepDir!==drag.dir)drag.samples=[prev];
+        drag.dir=stepDir;
       }
-      const edge=(current===0&&dy>0)||(current===slides.length-1&&dy<0);
-      move(dy*(edge ? .14 : .91));
+      drag.samples.push({y:e.clientY,t:e.timeStamp});
+      while(drag.samples.length>2&&e.timeStamp-drag.samples[1].t>85)drag.samples.shift();
+      if(!drag.moved){
+        if(Math.max(Math.abs(dx),Math.abs(dy))<5)return;
+        if(Math.abs(dx)>Math.abs(dy)*1.35){
+          const anchor=drag.anchor; drag=null;
+          if(Math.abs(reel.position()-current)>.002)go(anchor);
+          return;
+        }
+        drag.moved=true;
+        try{track.setPointerCapture(e.pointerId)}catch{}
+      }
+      const h=Math.max(1,track.clientHeight);
+      const eff=dy-Math.sign(dy)*Math.min(5,Math.abs(dy));
+      let nextPos=clamp(drag.pos-eff/h,drag.anchor-1.15,drag.anchor+1.15);
+      drag.minPos=Math.min(drag.minPos,nextPos);
+      drag.maxPos=Math.max(drag.maxPos,nextPos);
+      if(nextPos<0){
+        const over=-nextPos;
+        nextPos=-.24*(1-1/(1+over*2.2));
+      }else if(nextPos>maxSlide){
+        const over=nextPos-maxSlide;
+        nextPos=maxSlide+.24*(1-1/(1+over*2.2));
+      }
+      reel.seek(nextPos,false);
     });
     function stop(e,cancelled) {
       if(!drag||e.pointerId!==drag.id)return;
       const d=drag; drag=null;
-      if(!d.moved)return;
-      suppress=performance.now()+330;
-      if(track.hasPointerCapture(e.pointerId))track.releasePointerCapture(e.pointerId);
-      const shift=e.clientY-d.y, travel=Math.abs(shift), h=track.clientHeight;
-      const flip=!cancelled&&(travel>h*.2||(travel>Math.max(23,h*.042)&&travel/Math.max(1,e.timeStamp-d.time)>.37));
-      go(current-(flip?Math.sign(shift):0));
+      try{if(track.hasPointerCapture(e.pointerId))track.releasePointerCapture(e.pointerId)}catch{}
+      if(!d.moved){
+        if(Math.abs(reel.position()-current)>.002)go(d.anchor);
+        return;
+      }
+      const h=Math.max(1,track.clientHeight), last=d.samples.at(-1);
+      if(e.timeStamp>last.t){
+        const seg=e.clientY-last.y;
+        if(Math.abs(seg)>=1.5&&d.dir&&Math.sign(seg)!==d.dir)d.samples=[last];
+        d.samples.push({y:e.clientY,t:e.timeStamp});
+      }
+      let vy=0, flickTravel=0;
+      const end=d.samples.at(-1);
+      if(e.timeStamp-last.t<=85){
+        let ref=d.samples[0];
+        for(const s of d.samples){
+          if(end.t-s.t<=85){ref=s;break}
+        }
+        const dt=end.t-ref.t;
+        flickTravel=Math.abs(end.y-ref.y);
+        if(dt>=4)vy=(end.y-ref.y)/dt;
+      }
+      const vSlide=-vy/h, pos=reel.position();
+      const between=Math.abs(d.pos-d.anchor)>.18;
+      let target=between?Math.round(pos):d.anchor;
+      if(!cancelled){
+        const fast=Math.abs(vy)>.25&&flickTravel>12;
+        if(fast){
+          const dir=vy<0?1:-1;
+          const reversed=dir<0?(d.maxPos-d.pos>.06):(d.pos-d.minPos>.06);
+          if(between)target=reversed?Math.round(pos):(dir>0?Math.ceil(d.pos):Math.floor(d.pos));
+          else target=reversed?d.anchor:d.anchor+dir;
+        }else if(!between&&Math.abs(pos-d.anchor)>.18){
+          target=d.anchor+Math.sign(pos-d.anchor);
+        }
+      }else target=Math.round(pos);
+      go(target,false,vSlide);
     }
     window.addEventListener('pointerup',e=>stop(e,false));
     window.addEventListener('pointercancel',e=>stop(e,true));
-    track.addEventListener('click',e=>{
-      if(performance.now()<suppress){e.stopImmediatePropagation();e.preventDefault()}
-    },true);
-    window.addEventListener('resize',()=>{drag=null;move();unlock()});
-    window.addEventListener('blur',()=>{if(drag){drag=null;move(0,true)}});
+    window.addEventListener('resize',()=>{drag=null;reel.seek(current,false)});
+    window.addEventListener('blur',()=>{if(drag){const a=drag.anchor;drag=null;go(a)}});
 
-    for(const dialog of [picture,toc,library,$('#preview')]){
+    for(const dialog of [toc,preview].filter(Boolean)){
       $('[data-close]',dialog).onclick=()=>dialog.close();
       dialog.addEventListener('click',e=>{
         if(e.target!==dialog)return;
@@ -431,92 +452,6 @@ function startReader() {
         if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
       });
     }
-
-    const dim=$('#dimension'),sort=$('#sort'),query=$('#query'),results=$('#results');
-    const matches=$('#matches'),scope=$('#scope');
-    const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—';
-    const avg=g=>g.rated?g.mean.toFixed(2):'—';
-    const fmt=g=>g.dim==='decade'&&g.label!=='未知'?g.label+' 年代':g.label;
-    const details=coverage.source==='demo'?'虚构数据，仅用于试读。':coverage.source==='imported'?'按导入的 '+coverage.visible+' 条记录统计，未核验豆瓣总量。':
-      '逐页核验 '+coverage.pages+' 页。豆瓣显示 '+coverage.declared+' 条，读到 '+coverage.visible+' 条不同作品。'+
-      (coverage.gap?'另有 '+coverage.gap+' 条没有明细，未纳入统计。':'');
-    scope.textContent=details+(coverage.duplicates?'已合并 '+coverage.duplicates+' 条重复记录。':'')+
-      ' 日期是标记日。均分与比例只算有评分的作品。四五星算高分，一二星算低分。合拍、多类型分别计入各组。上映年和标签来自条目简介。';
-    for(const [k,label] of Object.entries(dimensions)){
-      const option=add(dim,'option','',label);option.value=k;
-    }
-    let currentGroup=null,band='all';
-    function displayList(){
-      const g=currentGroup||all;
-      const rows=g.rows;
-      const q=query.value.toLowerCase().trim();
-      $('#picks').hidden=$('#columns').hidden=true;$('#selected').hidden=false;
-      $('#library-title').textContent=g===all?'所有记录':fmt(g);
-      $('#stats').textContent=[g.n+' 部',g.rated?'均分 '+avg(g):'均未评分','高分 '+pct(g.high,g.rated),'低分 '+pct(g.low,g.rated)].join(' · ');
-      const bars=$('#bands'),stars=$('#stars');
-      bars.replaceChildren();stars.replaceChildren();
-      function button(container,key,label,count){
-        const b=add(container,'button');
-        if(count==null)b.textContent=label;
-        else {add(b,'small','',label);add(b,'strong','',count)}
-        b.setAttribute('aria-pressed',String(key===band));
-        b.onclick=()=>{band=key;displayList()};
-      }
-      for(const [k,label] of Object.entries({all:'全部',high:'4–5 星',low:'1–2 星',none:'未评分'}))button(bars,k,label);
-      for(let i=5;i>=1;i--)button(stars,String(i),i+' 星',g.stars[i]);
-      const filtered=rows.filter(r=>
-        (!q||(r.full+' '+r.comment+' '+r.date).toLowerCase().includes(q))&&
-        (band==='all'||(band==='high'&&r.star>=4)||(band==='low'&&r.star&&r.star<=2)||(band==='none'&&!r.star)||String(r.star)===band));
-      results.replaceChildren();$('.scroll',library).scrollTop=0;
-      matches.textContent=filtered.length?'共 '+filtered.length+' 条':'没有符合条件的记录。';
-      let cursor=0;
-      function addPage(){
-        $('.more-results',results)?.remove();
-        for(const r of filtered.slice(cursor,cursor+24)){
-          const b=add(results,'button','result');
-          const row=add(b,'div','movie-heading');
-          add(row,'span','',r.title);
-          add(row,'b',r.star>=4?'hi':r.star&&r.star<=2?'lo':'',r.star?r.star+' 星':'未评分');
-          add(b,'small','',[r.date,r.y?r.y+' 年':'',r.countries.join(' / '),r.genres.join(' / ')].filter(Boolean).join(' · '));
-          if(r.comment)add(b,'p','',r.comment);
-          b.onclick=()=>openFilm(r.id);
-        }
-        cursor+=24;
-        if(cursor<filtered.length)add(results,'button','more-results','继续加载').onclick=addPage;
-      }
-      addPage();
-    }
-    function openGroup(group,filter='all',clear=true){
-      currentGroup=group;
-      if(dimensions[group.dim])dim.value=group.dim;
-      band=filter;if(clear)query.value='';
-      displayList();
-      if(!library.open)library.showModal();
-    }
-    function showGroups(){
-      currentGroup=null;query.value='';band='all';
-      $('#picks').hidden=$('#columns').hidden=false;$('#selected').hidden=true;
-      $('#library-title').textContent='观影记录';
-      results.replaceChildren();matches.textContent='';
-      const key=sort.value;
-      const gs=[...groups[dim.value].values()].sort((a,b)=>(b[key]??-1)-(a[key]??-1)||b.rated-a.rated);
-      for(const g of gs){
-        const b=add(results,'button','group');
-        add(b,'span','',fmt(g));add(b,'span','',g.n);add(b,'b','',avg(g));
-        add(b,'span','hi',pct(g.high,g.rated));add(b,'span','lo',pct(g.low,g.rated));
-        b.onclick=()=>openGroup(g);
-      }
-      $('.scroll',library).scrollTop=0;
-    }
-    $('#open-library').onclick=()=>{
-      dim.value=dimensions.region?'region':'watch';sort.value='n';showGroups();library.showModal();
-    };
-    dim.onchange=showGroups;sort.onchange=showGroups;
-    $('#backGroups').onclick=showGroups;
-    $('#reset').onclick=()=>openGroup(all);
-    $('#clearGroup').onclick=()=>openGroup(all);
-    query.oninput=()=>{if(!currentGroup)currentGroup=all;displayList()};
-    picture.addEventListener('close',()=>$('#full-image').removeAttribute('src'));
 
     // One layout for the screen and the long image. Stay below mobile canvas limits.
     async function png(){
@@ -545,7 +480,7 @@ function startReader() {
       }
       for(const [index,card] of cards.entries()){
         ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
-        film.plate(ctx,index,card.globe,card.portrait);
+        film.plate(ctx,index,card.globe);
         for(const source of card.nodes){
           const n={...source,y:source.y*.9,h:source.h===1?1:source.h*.9};
           if(n.k==='box'||n.k==='photo'||n.k==='coast'){
