@@ -26,11 +26,7 @@ https://github.com/Yoangloo/douban-year-in-review
 - **给分标准**　按地区、上映年代、类型看数量、均分和高低分率，再把地区与年代、地区与类型交叉起来看。点表格行或图中数字，可以查到具体作品。
 - **我眼里的你**　从两段原话及几次选择读出你的习惯。点结尾的观察，回到对应的原始记录。
 
-记录丰富时约 13 页。上下滑动一次翻一页，浅色纸纹随章节变化。同一条胶片随手势前进或倒退。翻到「地区与评分」，地球从下方飞入，胶片绕过球面，再接到下一页。
-
-点右上角的音符开启配乐，进入地区页会响起一串由低到高的琴音。默认静音，系统开启「减少动态效果」时改为静态翻页。目录和搜索可以直接查找作品，末页可保存静态 PNG 长图。
-
-HTML 内含数据、选用的剧照、地球轮廓和合成配乐，可以离线打开。地球轮廓来自 [Natural Earth 陆地图层](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/)。示例里的海岸和城市是原创插画。
+记录丰富时约 13 页。上下滑动一次翻一页，顶部目录和搜索可以直接查找，末页能保存 PNG 长图。HTML 自带数据和已选配图，可以离线打开。
 
 ## 怎么用
 
@@ -48,18 +44,19 @@ HTML 内含数据、选用的剧照、地球轮廓和合成配乐，可以离线
 python3 run.py --demo --out preview
 ```
 
-需要让本机的独立浏览器读取记录时，再安装 Playwright 和 Chromium。
+需要让本机的独立浏览器读取记录时，在独立虚拟环境安装 Playwright 和 Chromium（本机有终端权限的 Agent 也优先走这条单窗口连续读取路径，超过 50 页可加 `--delay 4.5`）：
 
 ```sh
-python3 -m pip install playwright
-python3 -m playwright install chromium
-python3 run.py
+python3 -m venv .venv
+.venv/bin/python -m pip install playwright
+.venv/bin/python -m playwright install chromium
+.venv/bin/python -u run.py
 ```
 
 按提示输入豆瓣号或链接。也可以直接给出参数。每个账号请使用新目录。
 
 ```sh
-python3 run.py '你的豆瓣号或主页链接' --out out
+.venv/bin/python -u run.py '你的豆瓣号或主页链接' --out out
 ```
 
 中断后在原命令上加 `--resume`，保持账号、读取方式和 `--out` 不变。已存页从本地读取。`--delay 8` 可把静默加长到 8–10.5 秒，低于 3.5 的非负值按 3.5 处理。指定其他年份用 `--year 2025`。

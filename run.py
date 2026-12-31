@@ -6,6 +6,7 @@ import argparse
 import base64
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ from collect import (ASK, MIN_DELAY, ReviewError, account, collect, from_file, f
                      image_type, page_url, pause_after_save, plain, read_json, save_host_page, write_json)
 
 ROOT=Path(__file__).resolve().parent
-SCRIPTS=('browser.js','review.js','film.js','reader.js')
+SCRIPTS=('browser.js','review.js','reader.js')
 
 
 def make_html(data=None):
@@ -175,9 +176,21 @@ def pick_images(data,folder,notes):
     return output
 
 
+def node_bin():
+    home=Path.home()
+    extra=[Path('/opt/homebrew/bin'),Path('/usr/local/bin'),home/'.local/bin',
+           home/'.volta/bin',home/'.asdf/shims']
+    for pattern in ('.local/share/node*/bin','.nvm/versions/node/*/bin',
+                    '.fnm/node-versions/*/installation/bin'):
+        extra.extend(sorted(home.glob(pattern),reverse=True))
+    paths=[os.environ.get('PATH','')]+[str(p) for p in extra if p.is_dir()]
+    return shutil.which('node',path=os.pathsep.join(p for p in paths if p))
+
+
 def analysis(data):
     """Use exactly the same engine as the HTML, when Node is present."""
-    if not shutil.which('node'):
+    node=node_bin()
+    if not node:
         return None
     script="""
     const run=require('./review.js'),fs=require('fs');
@@ -193,7 +206,7 @@ def analysis(data):
         examples:report.points.map(p=>({...p,ids:p.ids.slice(0,8)}))}));
     }catch(error){console.error(error.message);process.exitCode=2}
     """
-    proc=subprocess.run(['node','-e',script],cwd=ROOT,input=json.dumps(data,ensure_ascii=False),
+    proc=subprocess.run([node,'-e',script],cwd=ROOT,input=json.dumps(data,ensure_ascii=False),
                          capture_output=True,text=True,encoding='utf-8',timeout=75)
     if proc.returncode:
         raise ReviewError('分析校验未通过。'+proc.stderr.strip()[:160])
@@ -229,7 +242,7 @@ def build(data,folder,year,notes=None,art=None):
         print('仅使用导入记录，未核验线上总量。')
     if brief:
         print(f"生成 {len(brief['pages'])} 页，{year} 年有 {brief['annual']['count']} 条标记，正文配图 {len(brief['referenced'])} 幅。")
-    elif not shutil.which('node'):
+    elif not node_bin():
         print('未发现 Node。请打开 HTML 让浏览器计算，并检查图文。')
     print(dest.resolve())
     return dest

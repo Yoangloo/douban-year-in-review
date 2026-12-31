@@ -592,8 +592,11 @@ class BrowserReader:
         try:
             self.browser=self.manager.chromium.launch(headless=headless)
         except Exception:
-            self.manager.stop()
-            raise ReviewError('浏览器无法启动。请检查 Chromium 安装和显示环境，或使用已有浏览器导入。') from None
+            try:
+                self.browser=self.manager.chromium.launch(channel='chrome',headless=headless)
+            except Exception:
+                self.manager.stop()
+                raise ReviewError('浏览器无法启动。请检查 Chromium 安装和显示环境，或使用已有浏览器导入。') from None
         self.page=self.browser.new_page(locale='zh-CN')
         self.art=art_dir
         self.headless=headless

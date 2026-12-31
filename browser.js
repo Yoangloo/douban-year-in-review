@@ -12,14 +12,18 @@ function readDoubanGrid(doc,rowStart) {
   const trim = s => String(s || '').replace(/\s+/g,' ').trim();
   const txt = (root, selector) => trim(root.querySelector(selector)?.textContent);
   const heading=txt(doc,'h1');
-  const gate=/人机验证|安全验证|访问验证|验证码|访问受限|异常请求|异常访问|访问异常|(?:访问|请求|操作)(?:过于|太)?频繁|登录豆瓣|请先登录|captcha|too many requests/i;
+  const limit=/访问受限|异常请求|异常访问|访问异常|(?:访问|请求|操作)(?:过于|太)?频繁|登录豆瓣|请先登录|登录跳转|安全验证|访问验证|too many requests/i;
   const visible=el=>typeof el.getClientRects==='function' && el.getClientRects().length>0;
-  const challenges=doc.querySelectorAll('input[name*=captcha i],iframe[src*=captcha i],form input[type=password]');
+  const signIn=doc.querySelectorAll('form input[type=password]');
   const dialogs=Array.from(doc.querySelectorAll('[role=dialog]')).filter(visible);
-  if (/^https?:\/\/(?:accounts|sec)\.douban\.com\//i.test(doc.URL||'') ||
-      [heading,txt(doc,'title')].some(s=>!s.includes('看过的')&&gate.test(s)) ||
-      Array.from(challenges).some(visible) || dialogs.some(el=>gate.test(el.textContent)))
-    throw new Error('已暂停，请本人处理验证或访问限制。不要自动刷新或重试。');
+  let leftMovie=false;
+  if(doc.URL?.startsWith('http')){
+    try{leftMovie=new URL(doc.URL).origin!=='https://movie.douban.com'}catch{leftMovie=true}
+  }
+  if (leftMovie ||
+      [heading,txt(doc,'title')].some(s=>!s.includes('看过的')&&limit.test(s)) ||
+      Array.from(signIn).some(visible) || dialogs.some(el=>limit.test(el.textContent)))
+    throw new Error('已暂停，请本人处理登录或访问限制。不要自动刷新或重试。');
   const header = heading.match(/^(.*?)看过的(?:影视|电影|作品|影片)\s*[（(]\s*([\d,]+)\s*[)）]/);
   if (!header) throw new Error('未找到带总数的看过网格，请检查登录状态和页面。');
   const total = Number(header[2].replace(/,/g,''));

@@ -15,7 +15,7 @@ from collect import (ASK, AccessPause, BrowserReader, PublicReader, ReviewError,
                      collect, collection_link, from_file, from_file_pages, from_pages,
                      normalized, page_from_parts, page_url, parse_grid, poster_url,
                      read_json, retry_deadline, save_host_page, single_run, write_json)
-from run import ROOT, analysis, build, check_notes, example, main, make_html, pick_images
+from run import ROOT, analysis, build, check_notes, example, main, make_html, node_bin, pick_images
 
 
 def row(n, star=4, year=2025):
@@ -311,6 +311,22 @@ class Navigation(Local):
         self.tab.goto.assert_called_once()
         self.assertEqual(read_json(self.root/'progress.json')['retry_at'],280)
 
+    def test_browser_reader_falls_back_to_installed_chrome(self):
+        pw=Mock()
+        browser=Mock()
+        pw.chromium.launch.side_effect=[RuntimeError('no bundled chromium'),browser]
+        fake_mod=Mock(sync_playwright=Mock(return_value=Mock(start=Mock(return_value=pw))))
+        with patch.dict('sys.modules',{'playwright':Mock(),'playwright.sync_api':fake_mod}):
+            reader=BrowserReader(self.root/'art',headless=False)
+            self.assertIs(reader.browser,browser)
+            self.assertEqual(pw.chromium.launch.call_args_list,
+                             [call(headless=False),call(channel='chrome',headless=False)])
+            reader.close()
+            pw.chromium.launch.side_effect=[RuntimeError('a'),RuntimeError('b')]
+            with self.assertRaisesRegex(ReviewError,'浏览器无法启动'):
+                BrowserReader(self.root/'art',headless=False)
+            pw.stop.assert_called()
+
 
 class Pages(Local):
     def test_all_pages_in_any_input_order(self):
@@ -416,36 +432,8 @@ class Edit(Local):
         self.assertFalse((self.root/'summary.json').is_file())
 
 
-@unittest.skipUnless(shutil.which('node'),'Install Node.js to test the shared renderer')
+@unittest.skipUnless(node_bin(),'Install Node.js to test the shared renderer')
 class Rendering(Local):
-    def test_film_is_self_contained_with_room_for_the_globe(self):
-        data=example(2026)
-        for html in (make_html(data),make_html()):
-            self.assertEqual(html.count('function createFilm('),1)
-            self.assertNotIn('<script src=',html)
-            self.assertEqual(html.count('id="sound"'),1)
-        program="""const assert=require('assert'),review=require('./review.js');
-        const data=JSON.parse(require('fs').readFileSync(0,'utf8'));
-        const palette=require('./film.js')().palette.map(p=>p[0]);
-        assert.strictEqual(new Set(palette).size,13);
-        assert(!palette.includes('#ffffff'));
-        for(const n of [1,4,9]){
-          const regions=['法国','意大利','美国','德国','日本','丹麦','韩国','泰国','新西兰'];
-          const rows=data.rows.map((r,i)=>({...r,countries:[regions[i%n]]}));
-          const pages=review({...data,rows}).cards.filter(p=>p.globe);
-          assert.strictEqual(pages.length,1);
-          const [geo]=pages;
-          assert.strictEqual(geo.label,'地区与评分');
-          assert.strictEqual(geo.nodes.filter(node=>node.k==='hit').length,Math.min(n,7));
-          assert(geo.globe<=520);
-          assert(geo.nodes.every(node=>node.y+(node.h||node.size||0)<geo.globe));
-        }
-        assert(!review({...data,rows:[{...data.rows[0],countries:[]}]}).cards.some(p=>p.globe));"""
-        subprocess.run(['node','-e',program],cwd=ROOT,input=json.dumps(data),text=True,check=True)
-
-    def test_continuous_film_and_reduced_motion(self):
-        subprocess.run(['node','test_film.js'],cwd=ROOT,check=True,timeout=10)
-
     def test_copy_prompt_is_identical_to_readme_and_forgets_previous_id(self):
         program="""const fs=require('fs'),vm=require('vm'),assert=require('assert');
         const fields={},copies=[];
@@ -465,9 +453,12 @@ class Rendering(Local):
         assert(!get('#prompt').value&&!get('#check').href);
         edit('');submit();
         assert.strictEqual(copies[2],copies[0]);"""
-        subprocess.run(['node','-e',program],cwd=ROOT,check=True)
+        subprocess.run([node_bin(),'-e',program],cwd=ROOT,check=True)
 
     def test_browser_utf8_chunks_use_one_loaded_document(self):
+        source=(ROOT/'browser.js').read_text(encoding='utf-8')
+        for forbidden in ('captcha','验证码','人机验证'):
+            self.assertNotIn(forbidden,source.lower())
         program="""const fs=require('fs'),assert=require('assert');
         const read=new Function(fs.readFileSync('browser.js','utf8')+';return readDoubanGrid')();
         const card=id=>({querySelector(q){
@@ -490,8 +481,12 @@ class Rendering(Local):
         const offline=read({...doc,nodeType:11});
         assert.deepStrictEqual(offline.rows,first.part_rows.concat(last.part_rows));
         assert.throws(()=>read({...doc,URL:doc.URL+'?rating=all'}),/筛选/);
-        assert.throws(()=>read({...doc,URL:'https://sec.douban.com/'}),/暂停/);"""
-        subprocess.run(['node','-e',program],cwd=ROOT,check=True)
+        assert.throws(()=>read({...doc,URL:'https://sec.douban.com/'}),/暂停/);
+        assert.throws(()=>read({...doc,URL:'https://accounts.douban.com/passport/login'}),/暂停/);
+        assert.throws(()=>read({...doc,URL:'https://www.douban.com/misc/sorry'}),/暂停/);
+        assert.throws(()=>read({...doc,querySelector:q=>q==='title'?{textContent:'请求过于频繁'}:null}),/暂停/);
+        assert.throws(()=>read({...doc,querySelectorAll:q=>q.includes('password')?[{getClientRects:()=>[1]}]:[]}),/暂停/);"""
+        subprocess.run([node_bin(),'-e',program],cwd=ROOT,check=True)
 
     def test_personal_distribution_and_cross_tables(self):
         rows=[row(1,5),row(2,4),row(3,2),row(4,None),row(5,1,2024)]
@@ -537,7 +532,7 @@ class Rendering(Local):
         assert.strictEqual(annual.split('雨停了').length,2);
         assert(!r.cards.some(c=>c.label==='两段原话'));
         """
-        subprocess.run(['node','-e',program],input=json.dumps(dict(rows=rows,year=2025)),
+        subprocess.run([node_bin(),'-e',program],input=json.dumps(dict(rows=rows,year=2025)),
                        cwd=ROOT,check=True,text=True,timeout=12)
 
     def test_explains_comparison_thresholds(self):
@@ -562,7 +557,7 @@ class Rendering(Local):
         assert.throws(()=>run({rows:[{...data.rows[0],rating:true}]}));
         assert.throws(()=>run({...data,notes:{points:[{title:'x',body:'“invented”',ids:['910001']}]}}));
         """
-        subprocess.run(['node','-e',program],input=json.dumps(example(2025)),cwd=ROOT,
+        subprocess.run([node_bin(),'-e',program],input=json.dumps(example(2025)),cwd=ROOT,
                        check=True,text=True,timeout=12)
 
 
