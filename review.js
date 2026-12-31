@@ -147,6 +147,7 @@ function prepareReview(input) {
         heading(s,y=16,size=31){return api.t(22,y,s,size,750,color,346,'left',2,1.27)},
         coast(x,y,w,h){push({k:'coast',x,y,w,h,r:7})},
         globe(y){p.globe=y},
+        portrait(pose){p.portrait=pose},
         body(y,s,lines=2,size=17.4,weight=440){return api.t(22,y,s,size,weight,dark?C.white:C.copy,346,'left',lines,1.54)},
         box(x,y,w,h,fill,r=0){return push({k:'box',x,y,w,h,fill,r})},
         divider(y){return api.box(22,y,346,1,dark?'#304556':C.grey)},
@@ -570,32 +571,21 @@ function prepareReview(input) {
     });
   }
   for(let i=0;i<points.length;i+=3){
-    const chunk=points.slice(i,i+3),p=deck.page(i?'再大胆猜一点':'我眼里的你');
-    p.heading(i?'再大胆猜一点':'我眼里的你',16,33);
+    const chunk=points.slice(i,i+3),label=i?'对你的猜测':'我眼里的你';
+    const p=deck.page(label);
+    p.heading(label,19,33);
+    p.portrait(i?'star':'camera');
     const related=unique(chunk.flatMap(note=>note.ids.map(id=>book.get(id))));
     const have=related.filter(hasPic);
     const art=choosePic(have)||have[0];
     if(art){
       used.add(art.id);
-      const wide=input.art[art.id].wide;
-      if(wide)p.pic(art,22,80,346,146);
-      else {
-        const picks=unique([art,...have,...withPic.filter(r=>!used.has(r.id))]).slice(0,3);
-        if(picks.length>=2)p.strip(picks,80,146);
-        else p.quote(art,82,144);
-      }
-    }else{
-      const quote=related.find(r=>r.comment);
-      if(quote){
-        p.t(22,89,phrase(quote,37),20.2,530,C.blue,346,'left',3,1.45);
-        p.t(22,190,short(quote,14),16,540,C.secondary);
-      }else{
-        p.t(22,110,num(all.n)+' 部作品',28,620,C.blue);
-        p.body(158,dateTitle,1,17);
-      }
-      p.divider(222);
+      if(input.art[art.id].wide)p.pic(art,265,8,103,58);
+      else p.pic(art,322,6,46,64);
     }
-    chunk.forEach((note,j)=>p.point(249+j*134,note.title,note.body,note.ids));
+    const step=chunk.length===3?134:170;
+    const top=chunk.length===3?100:chunk.length===2?126:168;
+    chunk.forEach((note,j)=>p.point(top+j*step,note.title,note.body,note.ids));
   }
   const publicFacts=g=>({label:g.label,count:g.n,rated:g.rated,stars:g.stars,mean:g.mean,high:g.high,low:g.low});
   return {cards,rows,book,groups,dimensions,all,thisYear,coverage,art,year,name,points,

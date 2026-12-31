@@ -434,6 +434,54 @@ class Edit(Local):
 
 @unittest.skipUnless(node_bin(),'Install Node.js to test the shared renderer')
 class Rendering(Local):
+    def test_film_is_self_contained_with_room_for_the_globe(self):
+        data=example(2026)
+        for html in (make_html(data),make_html()):
+            self.assertEqual(html.count('function createFilm('),1)
+            self.assertNotIn('<script src=',html)
+            self.assertEqual(html.count('id="sound"'),1)
+        program="""const assert=require('assert'),review=require('./review.js');
+        const data=JSON.parse(require('fs').readFileSync(0,'utf8'));
+        const palette=require('./film.js')().palette.map(p=>p[0]);
+        assert.strictEqual(new Set(palette).size,13);
+        assert(!palette.includes('#ffffff'));
+        for(const n of [1,4,9]){
+          const regions=['法国','意大利','美国','德国','日本','丹麦','韩国','泰国','新西兰'];
+          const rows=data.rows.map((r,i)=>({...r,countries:[regions[i%n]]}));
+          const pages=review({...data,rows}).cards.filter(p=>p.globe);
+          assert.strictEqual(pages.length,1);
+          const [geo]=pages;
+          assert.strictEqual(geo.label,'地区与评分');
+          assert.strictEqual(geo.nodes.filter(node=>node.k==='hit').length,Math.min(n,7));
+          assert(geo.globe<=520);
+          assert(geo.nodes.every(node=>node.y+(node.h||node.size||0)<geo.globe));
+        }
+        assert(!review({...data,rows:[{...data.rows[0],countries:[]}]}).cards.some(p=>p.globe));"""
+        subprocess.run([node_bin(),'-e',program],cwd=ROOT,input=json.dumps(data),text=True,check=True)
+
+    def test_continuous_film_and_reduced_motion(self):
+        subprocess.run([node_bin(),'test_film.js'],cwd=ROOT,check=True,timeout=10)
+
+    def test_portraits_keep_evidence_clear_of_the_reel(self):
+        program="""const assert=require('assert'),review=require('./review.js');
+        const data=JSON.parse(require('fs').readFileSync(0,'utf8'));
+        for(let k=1;k<=6;k++){
+          const points=Array.from({length:k},(_,i)=>({
+            ids:[String(data.rows[i].subject_id)],title:'观察',body:'猜'.repeat(58)
+          }));
+          const {cards}=review({...data,notes:{points}});
+          const pages=cards.filter(c=>c.portrait);
+          assert.deepStrictEqual(pages.map(c=>[c.label,c.portrait]),
+            [['我眼里的你','camera'],['对你的猜测','star']].slice(0,Math.ceil(k/3)));
+          assert.deepStrictEqual(pages.flatMap(c=>c.nodes.filter(n=>n.k==='evidence').map(n=>n.ids)),
+            points.map(p=>p.ids));
+          for(const {nodes} of pages)for(const n of nodes){
+            const height=n.k==='text'?n.size*(1+(n.lines-1)*n.lead):n.h;
+            assert(n.y+height<500);
+          }
+        }"""
+        subprocess.run([node_bin(),'-e',program],cwd=ROOT,input=json.dumps(example(2026)),text=True,check=True)
+
     def test_copy_prompt_is_identical_to_readme_and_forgets_previous_id(self):
         program="""const fs=require('fs'),vm=require('vm'),assert=require('assert');
         const fields={},copies=[];
