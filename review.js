@@ -574,7 +574,7 @@ function prepareReview(input) {
     const chunk=points.slice(i,i+3),label=i?'对你的猜测':'我眼里的你';
     const p=deck.page(label);
     p.heading(label,19,33);
-    p.portrait(i?'star':'camera');
+    p.portrait(i?'summit':'terrace');
     const related=unique(chunk.flatMap(note=>note.ids.map(id=>book.get(id))));
     const have=related.filter(hasPic);
     const art=choosePic(have)||have[0];

@@ -5,10 +5,13 @@ const createFilm=require('./film.js');
 const noop=()=>{},gradient=()=>({addColorStop:noop});
 const calls=[],segments=[],figures=[];
 function surface(width,height){
+  let origin;
   const ctx=new Proxy({
     globalAlpha:1,
     transform:(dx,dy,a,b,x,y)=>segments.push({dx,dy,x,y}),
-    roundRect:(...args)=>figures.push(args),
+    translate:(x,y)=>{origin=[x,y]},
+    // The projected shadow anchors the traveller to the stair.
+    ellipse:(x,y,rx,ry,angle)=>{if(angle===-.45)figures.push(origin)},
     createRadialGradient:gradient,createLinearGradient:gradient,
     createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}),
     drawImage:(image,...args)=>{
@@ -66,12 +69,24 @@ function assertReel(q,side,portrait,pose){
 for(const side of [1,-1])for(let i=0;i<=32;i++){
   assertReel(i/32,side,false,0);
   assertReel(i/32,side,true,0);
-  assertReel(1,side,true,i/32);
 }
-for(const pose of ['camera','star']){
+const walk=[];
+for(let i=0;i<=32;i++){
+  assertReel(1,1,true,i/32);
+  assert.equal(figures.length,1);
+  const [x,y]=figures[0];
+  if(i)assert(x>walk[i-1][0]&&y<walk[i-1][1]);
+  walk.push([x,y]);
+}
+for(let i=32;i>=0;i--){
+  assertReel(1,-1,true,i/32);
+  assert.deepEqual(figures[0],walk[i]);
+}
+for(const [pose,expected] of [['terrace',walk[0]],['summit',walk.at(-1)]]){
   figures.length=segments.length=0;
   film.plate(ctx,11,undefined,pose);
-  assert(figures.length>0&&segments.some(s=>s.dx<0));
+  assert.deepEqual(figures,[expected]);
+  assert(segments.some(s=>s.dx<0));
 }
 
 // Feed the real playhead a deterministic clock, including a cancelled swipe.
@@ -102,7 +117,7 @@ global.window={
 };
 const phone={clientWidth:390,clientHeight:844,ownerDocument:document,append:noop,insertBefore:noop,
   querySelector:q=>q==='#sound'?button:footer};
-const pages=[{}, {globe:500}, {}, {}, {portrait:'camera'}, {portrait:'star'}].map(dataset=>({dataset,style:style(),prepend:noop,
+const pages=[{}, {globe:500}, {}, {}, {portrait:'terrace'}, {portrait:'summit'}].map(dataset=>({dataset,style:style(),prepend:noop,
   querySelector:()=>({offsetTop:56,offsetHeight:670})}));
 const reel=film.mount(phone,track,pages);
 const tick=ms=>{now+=ms;const run=raf;raf=null;calls.length=0;run(now)};
@@ -127,8 +142,20 @@ async function run(){
   figures.length=0;reel.seek(4.55,false);assert.equal(pos(),4.55);
   assert(figures.length>0&&calls.every(c=>c[0]===mountedAtlas));
   reel.seek(4,true);tick(900);assert.equal(pos(),4);
-  figures.length=0;reel.seek(5,true);tick(720);assert.equal(pos(),5);
-  assert(figures.length>0&&calls.every(c=>c[0]===mountedAtlas));
+  assert.deepEqual(figures.at(-1),walk[0]);
+  figures.length=0;reel.seek(5,true);tick(340);assert.equal(pos(),4.5);
+  assert.deepEqual(figures.at(-1),walk[16]);
+  tick(380);assert.equal(pos(),5);
+  assert.deepEqual(figures.at(-1),walk.at(-1));
+  assert(calls.every(c=>c[0]===mountedAtlas));
+  reel.seek(4.5,false);
+  reel.seek(5,true,undefined,.0035);
+  tick(120);assert(pos()>4.75&&pos()<5);
+  const mid=reel.position();
+  const midPoint=figures.at(-1);
+  reel.seek(mid,false);assert.deepEqual(figures.at(-1),midPoint);
+  reel.seek(4,true,undefined,-.0035);tick(740);
+  assert.deepEqual(figures.at(-1),walk[0]);
   assert.equal(notes,after);
   reel.seek(2,false);
   reel.seek(-.08,false);assert.equal(pos(),-.08);
@@ -149,6 +176,6 @@ async function run(){
   reel.seek(1,true);assert.equal(pos(),1);assert(!raf);
   assert.equal(notes,after);
   figures.length=0;reel.seek(5,true);
-  assert.equal(pos(),5);assert(!raf);assert(figures.length>0);
+  assert.equal(pos(),5);assert(!raf);assert.deepEqual(figures,[walk.at(-1)]);
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

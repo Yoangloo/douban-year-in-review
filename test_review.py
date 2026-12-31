@@ -475,7 +475,7 @@ class Rendering(Local):
           const {cards}=review({...data,notes:{points}});
           const pages=cards.filter(c=>c.portrait);
           assert.deepStrictEqual(pages.map(c=>[c.label,c.portrait]),
-            [['我眼里的你','camera'],['对你的猜测','star']].slice(0,Math.ceil(k/3)));
+            [['我眼里的你','terrace'],['对你的猜测','summit']].slice(0,Math.ceil(k/3)));
           assert.deepStrictEqual(pages.flatMap(c=>c.nodes.filter(n=>n.k==='evidence').map(n=>n.ids)),
             points.map(p=>p.ids));
           for(const {nodes} of pages)for(const n of nodes){
