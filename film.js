@@ -58,9 +58,47 @@ function createFilm(surface) {
     ctx.save();ctx.globalAlpha=amount;ctx.scale(.62,.62);
     fill(ctx,ctx.createPattern(stock,'repeat'),0,0,w/.62,h/.62);ctx.restore();
   }
-  // Clean borderless white sheet without colored background wash.
-  function paper(ctx,i,w,h){
-    fill(ctx,'#ffffff',0,0,w,h);
+  // A cool paper wash with a different set of engraved arcs on each leaf.
+  function paper(ctx,i,w,h,print=false){
+    const [base,tint,accent,ink]=palette[i%palette.length];
+    ctx.save();ctx.scale(w/390,h/760);
+    fill(ctx,base,0,0,390,760);
+    const washLayer=print===true?create(130,254):null;
+    const washCtx=washLayer?washLayer.getContext('2d'):ctx;
+    if(washLayer){
+      washCtx.scale(washLayer.width/390,washLayer.height/760);
+      fill(washCtx,base,0,0,390,760);
+    }
+    function wash(x,y,r,c){
+      const g=washCtx.createRadialGradient(x,y,1,x,y,r);
+      g.addColorStop(0,c);g.addColorStop(1,c.slice(0,7)+'00');fill(washCtx,g,0,0,390,760);
+    }
+    wash(90,326,431,'#fffcf4ab');
+    wash(407,34,266,tint+'c9');wash(60,778,270,accent+'b6');
+    wash(333,720,291,tint+'b9');
+    if(washLayer)ctx.drawImage(washLayer,0,0,390,760);
+    ctx.save();
+    ctx.translate(380+(i%3)*29,57+(i*47%95));
+    ctx.rotate(-.75+i*.39);ctx.scale(1,.56+.08*(i%5));
+    disc(ctx,0,0,85+(i%4)*9,tint+'48');
+    for(let j=0;j<36;j++){
+      ctx.beginPath();ctx.arc(j*.78,0,78+j*3.3,0,TAU);
+      ctx.strokeStyle=ink+(j%7===0?'2b':'1d');ctx.lineWidth=.61;ctx.stroke();
+    }
+    ctx.restore();
+    const dx=34*Math.sin(i*1.73);
+    for(let n=0;n<27;n++){
+      ctx.beginPath();ctx.moveTo(-15,610+dx+n*3.8);
+      ctx.bezierCurveTo(63,573+dx+n*3.9,221,810-n*1.68,420,602-dx+n*3.95);
+      ctx.strokeStyle=ink+'19';ctx.lineWidth=.58;ctx.stroke();
+    }
+    // A continuous grain field would dominate the size of a 16,000px PNG.
+    if(print===true){
+      const rng=seed(697+i);
+      ctx.fillStyle=ink+'1a';
+      for(let j=0;j<2700;j++)ctx.fillRect(390*rng(),760*rng(),.55,.65);
+    }else if(ctx.isSvg!==true)grain(ctx,390,760,.049);
+    ctx.restore();
   }
 
   // Small original landscapes for the leader, demo and records without art.
@@ -367,7 +405,7 @@ function createFilm(surface) {
       }
     }
     flushFrame();
-    if(holes)c.rawPath(holes,'#ffffff');
+    if(holes)c.rawPath(holes,c.holeColor||'#edf1eb');
   }
   // Project one continuous length of stock. s is distance along the emulsion,
   // independent of projected width, so pictures foreshorten at the two bends.
@@ -393,7 +431,7 @@ function createFilm(surface) {
     const p=clamp(pose);
     c.save();c.translate(cx,cy);c.scale(r/100,r/100);
     const shade=(a,b)=>'rgb('+a.map((n,i)=>Math.round(mix(n,b[i],p))).join(',')+')';
-    const chalk='#faecd0',apricot=shade([238,157,117],[232,168,140]);
+    const chalk='#fff3d5',apricot=shade([238,157,117],[232,168,140]);
     const light=shade([162,210,197],[162,205,198]),jade=shade([82,158,159],[87,146,164]);
     const blue=shade([43,100,119],[63,89,126]),ink='#1d3447';
     const lagoon=gradient(c,-42,46,[jade,shade([54,122,141],[64,113,149])]);
@@ -410,7 +448,7 @@ function createFilm(surface) {
     }
     function sparkle(x,y,h){
       path(c,[[x,y-h],[x+h*.18,y-h*.19],[x+h*.78,y],[x+h*.18,y+h*.19],
-              [x,y+h],[x-h*.18,y+h*.19],[x-h*.78,y],[x-h*.18,y-h*.19]],'#f0c466');
+              [x,y+h],[x-h*.18,y+h*.19],[x-h*.78,y],[x-h*.18,y-h*.19]],'#fff9d5');
     }
     const shadow=c.createRadialGradient(0,0,0,0,0,97);
     shadow.addColorStop(0,'#16496747');shadow.addColorStop(1,'#16496700');
@@ -662,16 +700,25 @@ function createFilm(surface) {
     const finale=summit<0?terrace:summit;
     const globeStart=geo>=0?Number(slides[geo].dataset.globe):0;
     const play=score(phone.querySelector('#sound'));
-    slides.forEach((slide,i)=>{
-      slide.style.background=slide.classList?.contains?.('dark')?'#0b1b2a':'#ffffff';
+    const paperNodes=slides.map((slide,i)=>{
+      const bg=create(546,1064);
+      bg.className='stock';bg.setAttribute('aria-hidden','true');
+      slide.style.background=palette[i%palette.length][0];
       slide.style.setProperty('--pigment',palette[i%palette.length][3]);
+      slide.prepend(bg);return bg;
     });
-    function develop(){}
+    const done=new Set();
+    function develop(i){
+      if(i<0||i>=slides.length||done.has(i))return;
+      const p=paperNodes[i];
+      paper(p.getContext('2d'),i,p.width,p.height);
+      done.add(i);
+    }
     let band=74,height=300,unit=1,bodyHeight=0,portrait=false;
     const curl=()=>bodyHeight*(1-(portrait?portraitStart:globeStart)/680);
     let position=0,orbit=0,side=1,dest=0,landed=0,flight=null;
     let offset=0,lastTime=0;
-    const slideRgb=idx=>slides[idx]?.classList?.contains?.('dark')?[11,27,42]:[255,255,255];
+    const edges=palette.map(([hex])=>hex.slice(1).match(/../g).map(n=>parseInt(n,16)));
     let started=performance.now(),raf=0,prev=-1,hiddenAt=0;
     function size(){
       const w=canvas.clientWidth||phone.clientWidth,h=phone.clientHeight;
@@ -702,15 +749,18 @@ function createFilm(surface) {
       const maxSlide=Math.max(0,slides.length-1);
       if(phone.style){
         const edgeIdx=clamp(Math.round(position),0,maxSlide);
-        phone.style.background=slides[edgeIdx]?.classList?.contains?.('dark')?'#0b1b2a':'#ffffff';
+        const edgeBg=position<0&&slides[0]?.classList?.contains('dark')
+          ?'#090e14':palette[edgeIdx%palette.length][0];
+        phone.style.background=edgeBg;
+        if(phone.ownerDocument?.body?.style)phone.ownerDocument.body.style.background=edgeBg;
       }
       // Fade moving text just before it reaches the fixed controls and film.
       const left=Math.floor(position),fraction=position-left;
       const level=position<0||position>maxSlide?0:ease(17*Math.min(fraction,1-fraction));
       matte.style.opacity=level.toFixed(3);
       if(level){
-        const start=slideRgb(clamp(left,0,maxSlide));
-        const next=slideRgb(clamp(left+1,0,maxSlide));
+        const start=edges[clamp(left,0,maxSlide)%edges.length];
+        const next=edges[clamp(left+1,0,maxSlide)%edges.length];
         const rgb=start.map((n,i)=>Math.round(mix(n,next[i],fraction)));
         matte.style.color='rgb('+rgb.join(',')+')';
         matte.style.setProperty('--curl',Math.round(curl()*orbit)+'px');
@@ -972,9 +1022,10 @@ function createFilm(surface) {
       }
       return {fontSize:size,parts:lines.map((s,i)=>({s,y:n.y+(i+gaps[i])*size*n.lead}))};
     };
-    const spacer='<svg xmlns="http://www.w3.org/2000/svg" class="sheet-size" width="390" height="790" viewBox="0 0 390 790" aria-hidden="true"></svg>';
     const slides=cards.map((card,i)=>{
       const pal=palette[i%palette.length];
+      const bgSvg=svgRecorder(0,0,390,790,'p'+i+'_','sheet-size');
+      if(!card.dark)paper(bgSvg,i,390,790,'svg');
       const heroes=[],content=[];
       for(const raw of card.nodes){
         const n={...raw};
@@ -1005,12 +1056,13 @@ function createFilm(surface) {
       }
       const top=card.portrait?portraitStart:(card.globe||0);
       const rSvg=svgRecorder(0,-320,390,320,'r'+i+'_','static-reel');
+      rSvg.holeColor=card.dark?'#0b1b2a':pal[0];
       paint(rSvg,{position:i,orbit:top?1:0,space:top?72+(680-top):250,band:64,
                   portrait:!!card.portrait,pose:card.portrait==='summit'?1:0});
-      const bg=card.dark?'#0b1b2a':'#ffffff';
+      const bg=card.dark?'#0b1b2a':pal[0];
       const dataAttrs=(card.globe?' data-globe="'+card.globe+'"':'')+(card.portrait?' data-portrait="'+card.portrait+'"':'');
       return '<section class="slide'+(card.dark?' dark':'')+'" aria-label="'+esc(card.label)+'" style="background:'+bg+';--pigment:'+pal[3]+'"'+dataAttrs+'>'+
-        spacer+heroes.join('')+'<div class="canvas">'+content.join('')+'</div>'+rSvg.svg()+'</section>';
+        bgSvg.svg()+heroes.join('')+'<div class="canvas">'+content.join('')+'</div>'+rSvg.svg()+'</section>';
     }).join('');
     return {title:report.name+'的豆瓣年度总结',dark:Boolean(cards[0]?.dark),slides};
   }
