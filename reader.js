@@ -1,6 +1,7 @@
 /* The landing page and the offline report share this one entry point. */
 function startReader() {
   'use strict';
+  document.documentElement?.classList?.add('js');
   const $=(selector,root=document)=>root.querySelector(selector);
   const $$=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
   const add=(parent,tag,cls='',s='')=>{
@@ -109,7 +110,16 @@ function startReader() {
   }
   function htmlFile(data){
     const root=document.documentElement.cloneNode(true);
+    root.classList.remove('js');
     $('#setup',root)?.remove();
+    const staticView=createFilm().staticDeck(prepareReview(data));
+    $('title',root).textContent=staticView.title;
+    const phoneEl=$('#phone',root);
+    phoneEl.hidden=false;
+    phoneEl.classList.toggle('dark',staticView.dark);
+    $('#track',root).innerHTML=staticView.slides;
+    $('.progress',root).replaceChildren();
+    $('#toc .scroll',root).replaceChildren();
     $('#payload',root).textContent=JSON.stringify(data).replace(/</g,'\\u003c');
     const sources={'browser.js':readDoubanGrid.toString(),'review.js':prepareReview.toString(),
       'film.js':createFilm.toString(),'reader.js':startReader.toString()+'\nstartReader();'};
@@ -203,6 +213,9 @@ function startReader() {
     document.title=report.name+'的豆瓣年度总结';
     $('#toc-title').textContent=report.name+'的观影记录';
     $('#payload').textContent='null';
+    track.replaceChildren();
+    $('.progress').replaceChildren();
+    $('.scroll',toc).replaceChildren();
     if(!standalone){
       const home=add($('.scroll',toc),'button','hi','返回生成页');
       home.style.cssText='min-height:52px;font-size:17px';home.onclick=()=>location.reload();

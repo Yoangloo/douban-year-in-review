@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html as html_lib
 import json
 import math
 import os
@@ -38,6 +39,14 @@ def make_html(data=None):
         page=page.replace('<script id="payload" type="application/json">null</script>',
                           '<script id="payload" type="application/json">'+value+'</script>')
         page=re.sub(r'<section id="setup" hidden>.*?</section>',lambda m:'',page,count=1,flags=re.S)
+        static_view=static_deck(data)
+        if static_view:
+            title=html_lib.escape(static_view['title'])
+            page=re.sub(r'<title>.*?</title>',lambda m:f'<title>{title}</title>',page,count=1,flags=re.S)
+            cls=' class="dark"' if static_view.get('dark') else ''
+            page=page.replace('<main id="phone" class="dark" aria-label="我的豆瓣年度总结" hidden>',
+                              f'<main id="phone"{cls} aria-label="{title}">',1)
+            page=page.replace('<div id="track"></div>','<div id="track">'+static_view['slides']+'</div>',1)
     return page
 
 
@@ -206,6 +215,22 @@ def node_bin():
         extra.extend(sorted(home.glob(pattern),reverse=True))
     paths=[os.environ.get('PATH','')]+[str(p) for p in extra if p.is_dir()]
     return shutil.which('node',path=os.pathsep.join(p for p in paths if p))
+
+
+def static_deck(data):
+    node=node_bin()
+    if not node:
+        return None
+    script="""
+    const review=require('./review.js'),createFilm=require('./film.js'),fs=require('fs');
+    try{
+      const report=review(JSON.parse(fs.readFileSync(0,'utf8')));
+      process.stdout.write(JSON.stringify(createFilm().staticDeck(report)));
+    }catch{process.exitCode=2}
+    """
+    proc=subprocess.run([node,'-e',script],cwd=ROOT,input=json.dumps(data,ensure_ascii=False),
+                         capture_output=True,text=True,encoding='utf-8',timeout=75)
+    return None if proc.returncode else json.loads(proc.stdout)
 
 
 def analysis(data):

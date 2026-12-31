@@ -441,7 +441,13 @@ class Edit(Local):
 class Rendering(Local):
     def test_film_is_self_contained_with_room_for_the_globe(self):
         data=example(2026)
-        for html in (make_html(data),make_html()):
+        rendered=make_html(data)
+        self.assertNotIn('<main id="phone" class="dark" aria-label="我的豆瓣年度总结" hidden>',rendered)
+        track_markup=rendered.split('<div id="track">',1)[1].split('</main>',1)[0]
+        self.assertEqual(track_markup.count('<section class="slide'),14)
+        self.assertIn('scroll-snap-type:y mandatory',rendered)
+        self.assertIn('class="static-reel"',rendered)
+        for html in (rendered,make_html()):
             self.assertEqual(html.count('function createFilm('),1)
             self.assertNotIn('<script src=',html)
             self.assertEqual(html.count('id="sound"'),1)

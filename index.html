@@ -186,6 +186,15 @@ body{background:radial-gradient(ellipse at 25% 20%,#dfe9df,transparent 66%),#bfd
 #phone[data-final] .progress{display:none}
 #phone[data-final] #save{width:calc(100% - 92px);min-height:32px;height:88%;max-height:44px;font-size:15.5px;border-radius:50px;margin-right:46px}
 #phone #track .slide:last-child .canvas{bottom:calc(var(--bottom) + var(--safe-b))}
+.static-reel{position:absolute;z-index:2;left:0;bottom:calc(var(--foot) + var(--safe-b));width:100%;aspect-ratio:390/320;height:auto;pointer-events:none}
+#phone svg.stock,#phone svg.static-reel,#phone svg.landscape{stroke:none;stroke-width:0}
+html.js .static-reel{display:none!important}
+html:not(.js) noscript{display:none}
+html:not(.js) #phone{touch-action:pan-y}
+html:not(.js) #track{overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none}
+html:not(.js) #track::-webkit-scrollbar{display:none}
+html:not(.js) .slide{scroll-snap-align:start;scroll-snap-stop:always}
+html:not(.js) .hud button,html:not(.js) footer{display:none!important}
 @media(max-height:625px){:root{--top:40px;--foot:34px;--band:7.8dvh}}
 @media(orientation:landscape) and (max-height:539px){
   :root{--top:32px;--foot:30px;--band:8dvh}
